@@ -1,205 +1,148 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, session
-from flask_login import login_user, logout_user, login_required, current_user
-from app import db, send_email
-from app.forms import RegistrationForm, LoginForm, ForgotPasswordForm, ResetPasswordForm, ChangePasswordForm
-from app.models import User
-from itsdangerous import URLSafeTimedSerializer
-from datetime import timedelta
+from flask import Blueprint, current_app, jsonify, request
+from flask_login import current_user, login_required, login_user, logout_user
+from flask_wtf.csrf import generate_csrf
+from itsdangerous import BadData, URLSafeTimedSerializer
 
-bp = Blueprint('auth', __name__)
+from app import db, send_email
+from app.forms import ChangePasswordForm, ForgotPasswordForm, LoginForm, RegistrationForm, ResetPasswordForm
+from app.models import User
+from app.services.demo import create_demo_user
+from app.utils import client_ip, form_errors, iso_date, json_form, rate_limit
+
+bp = Blueprint('auth', __name__, url_prefix='/api')
+
 
 def get_serializer():
-    return URLSafeTimedSerializer(current_app.config['SECRET_KEY'])
+    return URLSafeTimedSerializer(current_app.config['SECRET_KEY'], salt='password-reset')
 
-def generate_token(email):
-    return get_serializer().dumps(email, salt='password-reset')
 
-def confirm_token(token, expiration=3600):
+def generate_token(user):
+    # Kèm đuôi hash mật khẩu để link tự hết hiệu lực ngay sau khi đổi mật khẩu.
+    return get_serializer().dumps([user.id, user.password_hash[-12:]])
+
+
+def user_from_token(token, expiration=3600):
     try:
-        email = get_serializer().loads(token, salt='password-reset', max_age=expiration)
-    except:
-        return False
-    return email
+        user_id, fragment = get_serializer().loads(token, max_age=expiration)
+    except (BadData, TypeError, ValueError):
+        return None
+    user = db.session.get(User, user_id)
+    return user if user and user.password_hash[-12:] == fragment else None
 
-@bp.route('/register', methods=['GET', 'POST'])
+
+def user_json(user):
+    return {
+        'username': user.username,
+        'email': user.email,
+        'created_at': iso_date(user.created_at),
+        'is_demo': user.is_demo,
+    }
+
+
+def start_session(user, remember=False):
+    logout_user()  # xóa cookie ghi nhớ của phiên trước (nếu có)
+    login_user(user, remember=remember)
+    return jsonify(user=user_json(user))
+
+
+@bp.route('/me')
+def me():
+    user = user_json(current_user) if current_user.is_authenticated else None
+    return jsonify(user=user, csrf_token=generate_csrf())
+
+
+@bp.route('/register', methods=['POST'])
 def register():
-    # Tư duy logic: Chặn người dùng đã đăng nhập vào trang đăng ký.
-    # Tuy nhiên, nếu họ là tài khoản Demo và muốn nâng cấp, họ phải đi qua route /upgrade.
-    if current_user.is_authenticated:
-        return redirect(url_for('dashboard.index'))
-    form = RegistrationForm()
-    if form.validate_on_submit():
-        user = User(username=form.username.data, email=form.email.data)
-        user.set_password(form.password.data)
-        db.session.add(user)
-        db.session.commit()
-        flash('Đăng ký thành công! Vui lòng đăng nhập.', 'success')
-        return redirect(url_for('auth.login'))
-    return render_template('auth/register.html', form=form)
+    form = json_form(RegistrationForm)
+    if not form.validate():
+        return form_errors(form)
+    rate_limit('register', client_ip(), 30, 60)
+    user = User(username=form.username.data, email=form.email.data)
+    user.set_password(form.password.data)
+    db.session.add(user)
+    db.session.commit()
+    return jsonify(message='Đăng ký thành công! Vui lòng đăng nhập.'), 201
 
-@bp.route('/login', methods=['GET', 'POST'])
+
+@bp.route('/login', methods=['POST'])
 def login():
-    if current_user.is_authenticated:
-        return redirect(url_for('dashboard.index'))
-    form = LoginForm()
-    if form.validate_on_submit():
-        user = User.query.filter_by(email=form.email.data).first()
-        if user and user.check_password(form.password.data):
-            
-            # TƯ DUY FIX LỖI GHI NHỚ ĐĂNG NHẬP (FIX TRIỆT ĐỂ):
-            # Mục tiêu: Nếu không tích "Ghi nhớ", đóng tab/trình duyệt là mất phiên.
-            # Cách làm: 
-            # 1. Ép session.permanent = False (để tạo Session Cookie tạm thời).
-            # 2. Khởi tạo response và chủ động XÓA cookie 'remember_token' (nếu có từ lần trước).
-            # 3. Chỉ khi tích chọn, ta mới set session.permanent = True và tạo cookie ghi nhớ.
-            
-            if form.remember.data:
-                # Người dùng CHỌN ghi nhớ: Session sống lâu (theo config), tạo Remember Cookie
-                current_app.permanent_session_lifetime = timedelta(days=30)
-                session.permanent = True
-                login_user(user, remember=True, duration=timedelta(days=30))
-                next_page = request.args.get('next')
-                return redirect(next_page) if next_page else redirect(url_for('dashboard.index'))
-            else:
-                # Người dùng KHÔNG CHỌN: Session tạm thời
-                session.permanent = False
-                login_user(user, remember=False)
-                
-                # Tạo response và xóa vĩnh viễn cookie remember_token cũ (nếu có) để tránh trình duyệt tự động đăng nhập lại
-                next_page = request.args.get('next')
-                response = redirect(next_page) if next_page else redirect(url_for('dashboard.index'))
-                response.delete_cookie('remember_token')
-                return response
-        else:
-            flash('Email hoặc mật khẩu không chính xác.', 'danger')
-    return render_template('auth/login.html', form=form)
+    form = json_form(LoginForm)
+    if not form.validate():
+        return form_errors(form)
+    ip = client_ip()
+    rate_limit('login', f'{form.email.data}|{ip}', 10, 15)
+    rate_limit('login-ip', ip, 50, 15)
+    user = User.query.filter_by(email=form.email.data).first()
+    if not user or user.is_demo or not user.check_password(form.password.data):
+        return jsonify(error='Email hoặc mật khẩu không chính xác.'), 400
+    return start_session(user, form.remember.data)
 
-@bp.route('/logout')
-@login_required
-def logout():
-    # Tư duy UX/CRO: Kiểm tra xem người dùng đang đăng xuất có phải là tài khoản Demo hay không.
-    # Phải lưu trạng thái này vào một biến trước khi gọi logout_user() 
-    # vì sau khi logout, current_user sẽ trở thành AnonymousUser và thông tin email sẽ bị mất.
-    is_demo_user = (current_user.email == 'demo@personalplanner.com')
-    
-    # Tiến hành xóa session đăng nhập (đồng thời xóa Remember Cookie)
-    logout_user()
-    
-    if is_demo_user:
-        # Nếu là tài khoản Demo: Đưa về Landing Page để họ tiếp tục xem giới thiệu sản phẩm 
-        # và mời họ đăng ký tài khoản chính thức. Tránh việc đưa họ về trang Đăng nhập (gây bế tắc).
-        flash('Phiên dùng thử của bạn đã kết thúc. Hãy tạo tài khoản để lưu trữ dữ liệu vĩnh viễn nhé!', 'info')
-        return redirect(url_for('main.index'))
-    else:
-        # Nếu là người dùng thật: Đưa về trang Đăng nhập để họ có thể đăng nhập lại.
-        flash('Bạn đã đăng xuất thành công.', 'success')
-        return redirect(url_for('auth.login'))
 
-@bp.route('/upgrade')
-@login_required
-def upgrade():
-    # Tư duy giải thuật: Route này phục vụ riêng cho việc nâng cấp từ tài khoản Demo lên tài khoản chính thức.
-    # Do logic bảo mật của hàm register() chặn người dùng đã đăng nhập, ta bắt buộc phải xóa Session (logout)
-    # trước khi đưa họ đến trang đăng ký. Điều này giúp trải nghiệm liền mạch và tránh lỗi kẹt session.
-    logout_user()
-    flash('Vui lòng tạo tài khoản mới để lưu trữ dữ liệu vĩnh viễn và sử dụng toàn bộ tính năng.', 'info')
-    return redirect(url_for('auth.register'))
-
-# Route mới dành cho tính năng Dùng thử (Try it out)
-@bp.route('/demo')
+@bp.route('/demo', methods=['POST'])
 def demo():
-    demo_user = User.query.filter_by(email='demo@personalplanner.com').first()
-    
-    if not demo_user:
-        demo_user = User(username='Demo User', email='demo@personalplanner.com')
-        demo_user.set_password('demo_password_123')
-        db.session.add(demo_user)
-        db.session.commit()
-    
-    # TƯ DUY FIX LỖI: Chế độ dùng thử không bao giờ ghi nhớ. 
-    # Ép session tạm thời và xóa cookie remember_token để đảm bảo đóng tab là mất.
-    session.permanent = False
-    login_user(demo_user)
-    
-    flash('Bạn đang trải nghiệm chế độ Dùng thử với tài khoản Demo.', 'info')
-    response = redirect(url_for('dashboard.index'))
-    response.delete_cookie('remember_token')
-    return response
+    rate_limit('demo', client_ip(), 30, 60)
+    return start_session(create_demo_user())
 
-@bp.route('/forgot-password', methods=['GET', 'POST'])
+
+@bp.route('/logout', methods=['POST'])
+def logout():
+    logout_user()
+    return jsonify(message='Bạn đã đăng xuất.')
+
+
+@bp.route('/forgot-password', methods=['POST'])
 def forgot_password():
-    if current_user.is_authenticated:
-        return redirect(url_for('dashboard.index'))
-    form = ForgotPasswordForm()
-    if form.validate_on_submit():
-        user = User.query.filter_by(email=form.email.data).first()
-        if user:
-            token = generate_token(user.email)
-            reset_url = url_for('auth.reset_token', token=token, _external=True)
-            
-            # TƯ DUY TỐI ƯU: Tạo nội dung email HTML đẹp mắt hơn thay vì chỉ text thuần.
-            html_content = f"""
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-                <h2 style="color: #2563eb; text-align: center;">Yêu cầu đặt lại mật khẩu</h2>
-                <p>Chào bạn,</p>
-                <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản liên kết với email này trên hệ thống <strong>Personal Planner</strong>.</p>
-                <p>Vui lòng nhấn vào nút bên dưới để tiến hành đặt lại mật khẩu:</p>
-                <div style="text-align: center; margin: 30px 0;">
-                    <a href="{reset_url}" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Đặt lại mật khẩu</a>
-                </div>
-                <p style="font-size: 13px; color: #6b7280;">Nếu nút trên không hoạt động, bạn có thể sao chép và dán đường dẫn sau vào trình duyệt:</p>
-                <p style="font-size: 13px; color: #2563eb; word-break: break-all;">{reset_url}</p>
-                <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 20px 0;">
-                <p style="font-size: 12px; color: #9ca3af;">Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này. Tài khoản của bạn vẫn an toàn.</p>
-            </div>
-            """
-            text_content = f"Để đặt lại mật khẩu của bạn, vui lòng truy cập đường dẫn sau:\n{reset_url}\n\nNếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này."
-            
-            # Gọi hàm send_email dùng chung
-            if send_email('Yêu cầu đặt lại mật khẩu - Personal Planner', user.email, html_content, text_content):
-                flash('Một email đã được gửi với hướng dẫn đặt lại mật khẩu.', 'info')
-            else:
-                flash('Lỗi gửi mail. Vui lòng thử lại sau.', 'danger')
-        else:
-            flash('Không tìm thấy địa chỉ email này.', 'danger')
-        return redirect(url_for('auth.login'))
-    return render_template('auth/forgot_password.html', form=form)
+    form = json_form(ForgotPasswordForm)
+    if not form.validate():
+        return form_errors(form)
+    rate_limit('forgot', form.email.data, 3, 60)
+    rate_limit('forgot-ip', client_ip(), 20, 60)
+    user = User.query.filter_by(email=form.email.data).first()
+    if user and not user.is_demo:
+        reset_url = f'{request.host_url}reset-password/{generate_token(user)}'
+        html_content = f"""
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+            <h2>Yêu cầu đặt lại mật khẩu</h2>
+            <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>Personal Planner</strong> dùng email này.</p>
+            <p style="margin: 30px 0;">
+                <a href="{reset_url}" style="background-color: #5266eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 32px;">Đặt lại mật khẩu</a>
+            </p>
+            <p style="font-size: 13px;">Link có hiệu lực trong 1 giờ và chỉ dùng được một lần. Nếu nút không hoạt động, hãy mở đường dẫn sau:</p>
+            <p style="font-size: 13px; word-break: break-all;">{reset_url}</p>
+            <p style="font-size: 12px; color: #70707d;">Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.</p>
+        </div>
+        """
+        text_content = f'Để đặt lại mật khẩu, vui lòng truy cập:\n{reset_url}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.'
+        # Lỗi gửi mail đã được send_email ghi log; không báo ra ngoài để tránh lộ email nào có tài khoản.
+        send_email('Yêu cầu đặt lại mật khẩu - Personal Planner', user.email, html_content, text_content)
+    return jsonify(message='Nếu email này có tài khoản, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.')
 
-@bp.route('/reset-password/<token>', methods=['GET', 'POST'])
+
+@bp.route('/reset-password/<token>', methods=['POST'])
 def reset_token(token):
-    if current_user.is_authenticated:
-        return redirect(url_for('dashboard.index'))
-    email = confirm_token(token)
-    if not email:
-        flash('Mã xác nhận không hợp lệ hoặc đã hết hạn.', 'danger')
-        return redirect(url_for('auth.forgot_password'))
-    user = User.query.filter_by(email=email).first()
+    user = user_from_token(token)
     if not user:
-        flash('Không tìm thấy người dùng.', 'danger')
-        return redirect(url_for('auth.forgot_password'))
-    form = ResetPasswordForm()
-    if form.validate_on_submit():
-        user.set_password(form.password.data)
-        db.session.commit()
-        flash('Mật khẩu của bạn đã được cập nhật. Bạn có thể đăng nhập ngay bây giờ.', 'success')
-        return redirect(url_for('auth.login'))
-    return render_template('auth/reset_password.html', form=form, token=token)
+        return jsonify(error='Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'), 400
+    form = json_form(ResetPasswordForm)
+    if not form.validate():
+        return form_errors(form)
+    user.set_password(form.password.data)
+    db.session.commit()
+    return jsonify(message='Mật khẩu đã được cập nhật. Bạn có thể đăng nhập ngay.')
 
-@bp.route('/change-password', methods=['GET', 'POST'])
+
+@bp.route('/change-password', methods=['POST'])
 @login_required
 def change_password():
-    form = ChangePasswordForm()
-    if form.validate_on_submit():
-        if current_user.check_password(form.old_password.data):
-            current_user.set_password(form.new_password.data)
-            db.session.commit()
-            flash('Đổi mật khẩu thành công.', 'success')
-            return redirect(url_for('dashboard.index'))
-        else:
-            flash('Mật khẩu cũ không chính xác.', 'danger')
-    return render_template('auth/change_password.html', form=form)
-
-@bp.route('/profile')
-@login_required
-def profile():
-    return render_template('dashboard/profile.html')
+    if current_user.is_demo:
+        return jsonify(error='Không thể đổi mật khẩu của tài khoản dùng thử.'), 403
+    form = json_form(ChangePasswordForm)
+    if not form.validate():
+        return form_errors(form)
+    if not current_user.check_password(form.old_password.data):
+        return jsonify(error='Vui lòng kiểm tra lại thông tin.', errors={'old_password': 'Mật khẩu cũ không chính xác.'}), 400
+    current_user.set_password(form.new_password.data)
+    db.session.commit()
+    # Mọi phiên cũ vừa hết hiệu lực: cấp lại phiên cho thiết bị này
+    login_user(current_user._get_current_object(), remember='remember_token' in request.cookies)
+    return jsonify(message='Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.')

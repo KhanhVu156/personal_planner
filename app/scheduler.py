@@ -1,7 +1,9 @@
+from html import escape
+
 from flask import current_app
 from sqlalchemy import func
-from app import db, cache, send_email
-from app.models import User, Task, Budget, Transaction
+from app import apscheduler, db, cache, send_email
+from app.models import REAL_USERS, User, Task, Budget, Transaction
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import calendar
@@ -20,17 +22,13 @@ def _vn_now():
     return datetime.now(VN_TZ).replace(tzinfo=None)
 
 
-def _already_sent_today(key: str) -> bool:
-    """
-    Kiểm tra xem email đã được gửi hôm nay chưa bằng Cache.
-    TƯ DUY: Scheduler chạy định kỳ (VD: mỗi 15 phút). Dùng Cache để tránh gửi spam.
-    """
-    return cache.get(f'sent_mail_{key}') == '1'
-
-
-def _mark_sent(key: str):
-    """Đánh dấu đã gửi email, lưu trong Cache 24 giờ (86400 giây)."""
-    cache.set(f'sent_mail_{key}', '1', timeout=86400)
+def _send_once(key, *email):
+    """Gửi tối đa một lần. Giành khóa trước khi gửi vì các bản app cùng chạy job một lúc."""
+    key = f'sent_mail_{key}'
+    if not cache.add(key, '1', timeout=86400):
+        return
+    if not send_email(*email):
+        cache.delete(key)  # gửi lỗi thì lượt sau thử lại
 
 
 # Dictionary ánh xạ tên danh mục từ tiếng Anh sang tiếng Việt để hiển thị trong email
@@ -48,7 +46,7 @@ CATEGORY_MAP = {
 
 def check_deadlines():
     """Gửi email nhắc task sắp đến hạn (trong 24h tới). Mỗi task 1 email/ngày."""
-    with current_app.app_context():
+    with apscheduler.app.app_context():  # job chạy ở thread riêng, current_app chưa tồn tại
         now = _vn_now()
         soon = now + timedelta(days=1)
         
@@ -63,7 +61,7 @@ def check_deadlines():
             results = db.session.query(Task, User).join(User, Task.user_id == User.id).filter(
                 Task.status.in_(['pending', 'in_progress']), # Chỉ nhắc task chưa hoàn thành
                 Task.deadline <= soon, # Lấy cả task quá hạn và task trong 24h tới
-                User.email.isnot(None) # Chỉ lấy user có email
+                REAL_USERS
             ).all()
         except Exception as e:
             current_app.logger.error(f"Lỗi truy vấn Database trong check_deadlines: {e}")
@@ -72,36 +70,33 @@ def check_deadlines():
         for task, user in results:
             # Key bao gồm ngày cụ thể, đảm bảo 1 ngày chỉ gửi 1 lần cho task này
             key = f'task:{task.id}:{today_str}'
-            if _already_sent_today(key):
-                continue
 
             # Xác định xem task đã quá hạn chưa để đổi nội dung email
-            is_overdue = task.deadline < now
+            is_overdue = task.deadline.date() < now.date()  # hạn chót chỉ có ngày, trong ngày vẫn còn hạn
             
             subject = 'Cảnh báo: Công việc đã quá hạn!' if is_overdue else 'Cảnh báo: Công việc sắp đến hạn!'
-            time_msg = 'đã quá hạn vào lúc' if is_overdue else 'sẽ đến hạn vào lúc'
+            time_msg = 'đã quá hạn từ ngày' if is_overdue else 'sẽ đến hạn vào ngày'
             color = '#ef4444' if is_overdue else '#f59e0b'
 
             html_content = f"""
             <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
                 <h3 style="color: {color};">{subject}</h3>
-                <p>Chào <strong>{user.username}</strong>,</p>
-                <p>Công việc <strong>"{task.title}"</strong> của bạn {time_msg} <strong>{task.deadline.strftime('%H:%M ngày %d/%m/%Y')}</strong>.</p>
+                <p>Chào <strong>{escape(user.username)}</strong>,</p>
+                <p>Công việc <strong>"{escape(task.title)}"</strong> của bạn {time_msg} <strong>{task.deadline.strftime('%d/%m/%Y')}</strong>.</p>
                 <p>Vui lòng kiểm tra và cập nhật tiến độ công việc để không bỏ lỡ nhé.</p>
                 <br>
                 <p style="font-size: 13px; color: #6b7280;">Trân trọng,<br>Personal Planner.</p>
             </div>
             """
-            text_content = f"Chào {user.username},\n\nCông việc '{task.title}' của bạn {time_msg} {task.deadline.strftime('%H:%M ngày %d/%m/%Y')}. Vui lòng kiểm tra và cập nhật tiến độ.\n\nTrân trọng,\nPersonal Planner."
+            text_content = f"Chào {user.username},\n\nCông việc '{task.title}' của bạn {time_msg} {task.deadline.strftime('%d/%m/%Y')}. Vui lòng kiểm tra và cập nhật tiến độ.\n\nTrân trọng,\nPersonal Planner."
 
-            # Gọi hàm send_email dùng chung
-            if send_email(subject, user.email, html_content, text_content):
-                _mark_sent(key)
+            # Gửi mail nếu hôm nay chưa có bản app nào gửi
+            _send_once(key, subject, user.email, html_content, text_content)
 
 
 def check_budgets():
     """Gửi email cảnh báo vượt ngân sách. Mỗi (user, category) 1 email/ngày."""
-    with current_app.app_context():
+    with apscheduler.app.app_context():  # job chạy ở thread riêng, current_app chưa tồn tại
         now = _vn_now()
         month, year = now.month, now.year
         today_str = now.strftime('%Y-%m-%d')
@@ -113,7 +108,7 @@ def check_budgets():
         end_date = datetime(year, month, last_day).date()
 
         try:
-            users = User.query.all()
+            users = User.query.filter(REAL_USERS).all()
         except Exception as e:
             current_app.logger.error(f"Lỗi truy vấn User trong check_budgets: {e}")
             return
@@ -148,8 +143,6 @@ def check_budgets():
 
                     # Key bao gồm ngày cụ thể để đảm bảo gửi đúng 1 lần/ngày
                     key = f'budget:{user.id}:{b.category}:{today_str}'
-                    if _already_sent_today(key):
-                        continue
                     if not user.email:
                         continue
 
@@ -160,7 +153,7 @@ def check_budgets():
                     html_content = f"""
                     <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
                         <h3 style="color: #ef4444;">{subject}</h3>
-                        <p>Chào <strong>{user.username}</strong>,</p>
+                        <p>Chào <strong>{escape(user.username)}</strong>,</p>
                         <p>Bạn đã chi tiêu <strong style="color: #ef4444;">{spent:,.0f} VND</strong> cho danh mục <strong>'{cat_name}'</strong> trong tháng này.</p>
                         <p>Số tiền này đã vượt quá mức ngân sách <strong>{float(b.amount):,.0f} VND</strong> mà bạn đã đặt ra.</p>
                         <p>Hãy kiểm tra lại chi tiêu của mình nhé!</p>
@@ -170,9 +163,8 @@ def check_budgets():
                     """
                     text_content = f"Chào {user.username},\n\nBạn đã chi tiêu {spent:,.0f} VND cho danh mục '{cat_name}' trong tháng này, vượt quá mức ngân sách {float(b.amount):,.0f} VND mà bạn đã đặt ra.\n\nHãy kiểm tra lại chi tiêu của mình nhé!\n\nTrân trọng,\nPersonal Planner."
                     
-                    # Gọi hàm send_email dùng chung
-                    if send_email(subject, user.email, html_content, text_content):
-                        _mark_sent(key)
+                    # Gửi mail nếu hôm nay chưa có bản app nào gửi
+                    _send_once(key, subject, user.email, html_content, text_content)
             except Exception as e:
                 current_app.logger.error(f"Lỗi xử lý ngân sách cho user {user.id}: {e}")
                 continue

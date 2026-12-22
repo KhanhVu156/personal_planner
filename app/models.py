@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 from sqlalchemy import Numeric, CheckConstraint
 from app import db
 
+DEMO_DOMAIN = '@demo.invalid'  # .invalid không bao giờ là tên miền thật nên không ai đăng ký trùng được
+OLD_DEMO_EMAIL = 'demo@personalplanner.com'  # tài khoản dùng thử chung trước đây, mật khẩu đã lộ trong mã nguồn
+
 
 def utc_now():
     """
@@ -33,6 +36,24 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+    @property
+    def is_demo(self):
+        return self.email.endswith(DEMO_DOMAIN) or self.email == OLD_DEMO_EMAIL
+
+    def get_id(self):
+        # SQLite cấp lại id của tài khoản đã xóa: kèm dấu vết mật khẩu để phiên cũ không vào nhầm người mới.
+        # Nhờ vậy đổi mật khẩu cũng đăng xuất mọi thiết bị khác.
+        return f'{self.id}:{self.password_hash[-12:]}'
+
+    @classmethod
+    def from_session_id(cls, value):
+        user_id = value.partition(':')[0]
+        user = db.session.get(cls, int(user_id)) if user_id.isdigit() else None
+        return user if user and user.get_id() == value else None
+
+
+REAL_USERS = db.and_(~User.email.endswith(DEMO_DOMAIN), User.email != OLD_DEMO_EMAIL)
 
 
 class Wallet(db.Model):

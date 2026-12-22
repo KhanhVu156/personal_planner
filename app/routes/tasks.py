@@ -1,154 +1,84 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify, current_app
-from flask_login import login_required, current_user
+from datetime import datetime
+
+from flask import Blueprint, jsonify
+from flask_login import current_user, login_required
+
 from app import db
 from app.forms import TaskForm
 from app.models import Task
-from datetime import datetime, date
+from app.utils import form_errors, iso_date, json_body, json_form, own_or_404
 
-bp = Blueprint('tasks', __name__)
+bp = Blueprint('tasks', __name__, url_prefix='/api/tasks')
 
-def parse_boolean(val):
-    """
-    Hàm hỗ trợ chuyển đổi giá trị từ form sang Boolean an toàn.
-    Tránh lỗi bool('0') == True trong Python.
-    """
-    if isinstance(val, bool): return val
-    if isinstance(val, str): return val.lower() in ['1', 'true', 'yes', 'có']
-    return bool(val)
 
-@bp.route('/tasks')
+def task_json(task):
+    return {
+        'id': task.id,
+        'title': task.title,
+        'description': task.description or '',
+        'deadline': iso_date(task.deadline),
+        'status': task.status,
+        'progress': task.progress,
+        'milestone': bool(task.milestone),
+    }
+
+
+@bp.route('')
 @login_required
 def list_tasks():
-    """
-    Tư duy giải thuật (Ma trận Eisenhower):
-    - Sắp xếp theo 2 tiêu chí:
-      1. Task.milestone.desc(): Ưu tiên các task "Quan trọng" (milestone=True) lên đầu (Trục Quan trọng).
-      2. Task.deadline.asc(): Trong cùng nhóm, ưu tiên task có hạn chót gần nhất (Trục Khẩn cấp).
-    - Truyền biến `today` ra template để Jinja2 tính toán số ngày còn lại.
-    """
-    tasks = Task.query.filter_by(user_id=current_user.id).order_by(Task.milestone.desc(), Task.deadline.asc()).all()
-    return render_template('tasks/list.html', tasks=tasks, today=date.today())
+    """Việc quan trọng (milestone) lên trước, cùng nhóm thì hạn gần nhất lên trước."""
+    tasks = Task.query.filter_by(user_id=current_user.id).order_by(Task.milestone.desc(), Task.deadline, Task.id).all()
+    return jsonify(items=[task_json(t) for t in tasks])
 
-@bp.route('/tasks/add', methods=['GET', 'POST'])
+
+@bp.route('/<int:id>')
 @login_required
-def add_task():
-    """Thêm công việc mới."""
-    form = TaskForm()
-    if form.validate_on_submit():
-        try:
-            task = Task(
-                user_id=current_user.id,
-                title=form.title.data,
-                description=form.description.data,
-                # Chuyển đổi Date (từ form) sang Datetime (lưu vào DB) để đồng bộ múi giờ 00:00:00
-                deadline=datetime.combine(form.deadline.data, datetime.min.time()),
-                status=form.status.data,
-                progress=form.progress.data,
-                # Sử dụng hàm parse_boolean để tránh lỗi bool('0')
-                milestone=parse_boolean(form.milestone.data)
-            )
-            db.session.add(task)
-            db.session.commit()
-            flash('Đã thêm công việc mới.', 'success')
-            return redirect(url_for('tasks.list_tasks'))
-        except Exception as e:
-            db.session.rollback()
-            current_app.logger.error(f"Lỗi thêm Task: {str(e)}")
-            flash('Lỗi lưu Database. Vui lòng thử lại.', 'danger')
-            
-    if form.errors:
-        current_app.logger.warning(f"Form Task lỗi: {form.errors}")
-        
-    return render_template('tasks/form.html', form=form, title='Thêm Công việc')
+def get_task(id):
+    return jsonify(task_json(own_or_404(Task, id)))
 
-@bp.route('/tasks/edit/<int:id>', methods=['GET', 'POST'])
+
+@bp.route('', methods=['POST'])
+@bp.route('/<int:id>', methods=['PUT'])
 @login_required
-def edit_task(id):
-    """Sửa công việc. Có kiểm tra phân quyền (IDOR)."""
-    task = Task.query.get_or_404(id)
-    
-    # Data Ownership Check
-    if task.user_id != current_user.id:
-        flash('Bạn không có quyền thực hiện hành động này.', 'danger')
-        return redirect(url_for('tasks.list_tasks'))
-    
-    form = TaskForm(obj=task)
-    if form.validate_on_submit():
-        try:
-            form.populate_obj(task)
-            # Form DateField trả về kiểu date, cần combine lại thành datetime cho DB
-            task.deadline = datetime.combine(form.deadline.data, datetime.min.time())
-            # Sử dụng hàm parse_boolean
-            task.milestone = parse_boolean(form.milestone.data)
-            db.session.commit()
-            flash('Đã cập nhật công việc.', 'success')
-            return redirect(url_for('tasks.list_tasks'))
-        except Exception as e:
-            db.session.rollback()
-            current_app.logger.error(f"Lỗi sửa Task ID {id}: {str(e)}")
-            flash('Lỗi lưu Database. Vui lòng thử lại.', 'danger')
-            
-    if form.errors:
-        current_app.logger.warning(f"Form sửa Task lỗi: {form.errors}")
-        
-    return render_template('tasks/form.html', form=form, title='Sửa Công việc')
+def save_task(id=None):
+    task = own_or_404(Task, id) if id else Task(user_id=current_user.id)
+    form = json_form(TaskForm)
+    if not form.validate():
+        return form_errors(form)
+    task.title = form.title.data
+    task.description = form.description.data
+    task.deadline = datetime.combine(form.deadline.data, datetime.min.time())
+    task.milestone = bool(form.milestone.data)
+    task.status = form.status.data
+    task.progress = form.progress.data
+    # Giữ trạng thái và tiến độ khớp nhau
+    if task.status == 'done':
+        task.progress = 100
+    elif task.progress == 100:
+        task.status = 'done'
+    elif task.progress > 0:
+        task.status = 'in_progress'
+    db.session.add(task)
+    db.session.commit()
+    return jsonify(message='Đã cập nhật công việc.' if id else 'Đã thêm công việc mới.')
 
 
-@bp.route('/tasks/delete/<int:id>', methods=['POST'])
+@bp.route('/<int:id>', methods=['DELETE'])
 @login_required
 def delete_task(id):
-    """
-    Xử lý yêu cầu xóa công việc.
-    TƯ DUY THIẾT KẾ: Sử dụng POST kết hợp CSRF Token để bảo vệ dữ liệu khỏi các cuộc tấn công CSRF hoặc xóa nhầm.
-    """
-    task = Task.query.get_or_404(id)
-    
-    if task.user_id != current_user.id:
-        flash('Bạn không có quyền thực hiện hành động này.', 'danger')
-        return redirect(url_for('tasks.list_tasks'))
-        
-    try:
-        db.session.delete(task)
-        db.session.commit()
-        flash('Đã xóa công việc.', 'success')
-    except Exception as e:
-        db.session.rollback()
-        current_app.logger.error(f"Lỗi xóa Task ID {id}: {str(e)}")
-        flash('Có lỗi xảy ra khi xóa. Vui lòng thử lại sau.', 'danger')
-        
-    return redirect(url_for('tasks.list_tasks'))
+    db.session.delete(own_or_404(Task, id))
+    db.session.commit()
+    return jsonify(message='Đã xóa công việc.')
 
 
-@bp.route('/tasks/update_progress/<int:id>', methods=['POST'])
+@bp.route('/<int:id>/progress', methods=['POST'])
 @login_required
 def update_progress(id):
-    """
-    API AJAX cập nhật tiến độ công việc (từ thanh trượt Slider).
-    TƯ DUY: Xử lý logic tự động chuyển trạng thái (Status) dựa trên phần trăm tiến độ.
-    """
-    task = Task.query.get_or_404(id)
-    if task.user_id != current_user.id:
-        return jsonify({'error': 'Không có quyền'}), 403
-        
-    data = request.get_json()
-    progress = data.get('progress')
-    
-    # Validate dữ liệu đầu vào cực kỳ quan trọng vì đây là API nhận JSON từ Client
-    if progress is not None and isinstance(progress, int) and 0 <= progress <= 100:
-        try:
-            task.progress = progress
-            
-            # Logic tự động hóa trạng thái
-            if progress == 100:
-                task.status = 'done'
-            elif progress < 100 and task.status == 'done':
-                task.status = 'in_progress'
-                
-            db.session.commit()
-            return jsonify({'success': True})
-        except Exception as e:
-            db.session.rollback()
-            current_app.logger.error(f"Lỗi cập nhật tiến độ Task {id}: {str(e)}")
-            return jsonify({'error': 'Lỗi DB'}), 500
-            
-    return jsonify({'error': 'Tiến độ không hợp lệ'}), 400
+    task = own_or_404(Task, id)
+    progress = json_body().get('progress')
+    if type(progress) is not int or not 0 <= progress <= 100:
+        return jsonify(error='Tiến độ không hợp lệ.'), 400
+    task.progress = progress
+    task.status = {0: 'pending', 100: 'done'}.get(progress, 'in_progress')
+    db.session.commit()
+    return jsonify(task_json(task))

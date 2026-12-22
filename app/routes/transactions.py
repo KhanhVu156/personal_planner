@@ -1,380 +1,225 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app, send_file
-from flask_login import login_required, current_user
-from app import db
-from app.forms import TransactionForm
-from app.models import Transaction, Wallet
-from datetime import datetime
 import csv
 import io
 import re
+from collections import Counter
+from datetime import datetime
+
+from flask import Blueprint, jsonify, request, send_file
+from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
-bp = Blueprint('transactions', __name__)
+from app import db
+from app.forms import EXPENSE_CATEGORIES, INCOME_CATEGORIES, TransactionForm
+from app.models import Transaction, Wallet
+from app.utils import form_errors, iso_date, json_body, json_form, own_or_404, parse_vnd_amount
+
+bp = Blueprint('transactions', __name__, url_prefix='/api/transactions')
+
+PER_PAGE = 20
+MAX_AMOUNT = 10_000_000_000
+
+COLUMN_MAP = {
+    'ngày': 'date', 'ngay': 'date', 'date': 'date',
+    'mô tả': 'description', 'mo ta': 'description', 'description': 'description',
+    'số tiền': 'amount', 'so tien': 'amount', 'amount': 'amount',
+    'danh mục': 'category', 'danh muc': 'category', 'category': 'category',
+    'loại': 'type', 'loai': 'type', 'type': 'type',
+}
+COLUMN_LABELS = {'date': 'Ngày', 'description': 'Mô tả', 'amount': 'Số tiền', 'category': 'Danh mục', 'type': 'Loại'}
+CATEGORY_MAP = {
+    'ăn uống': 'food', 'an uong': 'food', 'food': 'food',
+    'di chuyển': 'transport', 'di chuyen': 'transport', 'transport': 'transport',
+    'học tập': 'education', 'hoc tap': 'education', 'education': 'education',
+    'giải trí': 'entertainment', 'giai tri': 'entertainment', 'entertainment': 'entertainment',
+    'mua sắm': 'shopping', 'mua sam': 'shopping', 'shopping': 'shopping',
+    'hóa đơn': 'bills', 'hoa don': 'bills', 'bills': 'bills',
+    'lương': 'salary', 'luong': 'salary', 'salary': 'salary',
+    'khác': 'other', 'khac': 'other', 'other': 'other',
+}
+TYPE_MAP = {
+    'chi tiêu': 'expense', 'chi tieu': 'expense', 'chi': 'expense', 'expense': 'expense',
+    'thu nhập': 'income', 'thu nhap': 'income', 'thu': 'income', 'income': 'income',
+}
 
 
-def _populate_wallet_choices(form):
-    """
-    Helper: Nạp danh sách ví đang hoạt động của user vào form.
-    TƯ DUY: Dịch các loại ví (cash, bank,...) sang tiếng Việt để đồng bộ với trang Quản lý Ví.
-    """
-    wallets = current_user.wallets.filter_by(is_active=True).order_by(Wallet.name).all()
-    
-    # 1. Từ điển map loại ví sang tiếng Việt
-    type_names = {
-        'cash': 'Tiền mặt',
-        'bank': 'Ngân hàng',
-        'ewallet': 'Ví điện tử',
-        'credit': 'Thẻ tín dụng'
+def transaction_json(t):
+    return {
+        'id': t.id,
+        'date': iso_date(t.date),
+        'description': t.description,
+        'amount': float(t.amount),
+        'category': t.category,
+        'type': t.type,
+        'wallet': {'id': t.wallet.id, 'name': t.wallet.name} if t.wallet else None,
     }
-    
-    # 2. Khởi tạo danh sách với tùy chọn "Không chọn ví" mặc định
-    choices = [(0, '-- Không chọn ví --')]
-    
-    # 3. Thêm các ví đang hoạt động vào danh sách với tên loại đã dịch
-    for w in wallets:
-        # Lấy tên tiếng Việt, nếu không có trong từ điển thì giữ nguyên giá trị gốc
-        type_label = type_names.get(w.wallet_type, w.wallet_type) 
-        choices.append((w.id, f"{w.name} ({type_label})"))
-    
-    form.wallet_id.choices = choices
 
 
-@bp.route('/transactions')
+@bp.route('')
 @login_required
 def list_transactions():
-    """
-    Hiển thị danh sách giao dịch có phân trang.
-    """
-    page = request.args.get('page', 1, type=int)
-    per_page = 20 
-    
-    # Tối ưu: Eager load wallet để tránh N+1 query
-    pagination = Transaction.query.filter_by(user_id=current_user.id) \
+    page = Transaction.query.filter_by(user_id=current_user.id) \
         .options(joinedload(Transaction.wallet)) \
-        .order_by(Transaction.date.desc()) \
-        .paginate(page=page, per_page=per_page, error_out=False)
-        
-    return render_template('transactions/list.html', transactions=pagination)
+        .order_by(Transaction.date.desc(), Transaction.id.desc()) \
+        .paginate(page=request.args.get('page', 1, type=int), per_page=PER_PAGE, error_out=False)
+    return jsonify(items=[transaction_json(t) for t in page.items], page=page.page, pages=page.pages, total=page.total)
 
 
-@bp.route('/transactions/download_template')
+@bp.route('/<int:id>')
 @login_required
-def download_template():
-    """
-    Tạo và trả về file CSV mẫu.
-    TƯ DUY FIX LỖI EXCEL: 
-    Sử dụng cú pháp ="YYYY-MM-DD" cho cột Ngày để ép Excel hiểu đây là chuỗi Text.
-    Điều này ngăn chặn việc Excel tự động format ngày và hiển thị lỗi ##### do cột quá hẹp.
-    """
-    csv_content = (
-        "\ufeffNgày,Mô tả,Số tiền,Danh mục,Loại\r\n"
-        '="2024-05-20",Ăn sáng,50000,food,expense\r\n'
-        '="2024-05-21",Lương tháng 5,15000000,salary,income\r\n'
-    )
-    
-    buffer = io.BytesIO()
-    buffer.write(csv_content.encode('utf-8'))
-    buffer.seek(0)
-    
-    return send_file(
-        buffer,
-        mimetype='text/csv',
-        as_attachment=True,
-        download_name='template_giao_dich.csv'
-    )
+def get_transaction(id):
+    return jsonify(transaction_json(own_or_404(Transaction, id)))
 
 
-@bp.route('/transactions/add', methods=['GET', 'POST'])
+@bp.route('', methods=['POST'])
+@bp.route('/<int:id>', methods=['PUT'])
 @login_required
-def add_transaction():
-    """
-    Thêm giao dịch mới.
-    """
-    form = TransactionForm()
-    
-    # Nạp danh sách ví TRƯỚC KHI validate
-    _populate_wallet_choices(form)
-
-    if form.validate_on_submit():
-        try:
-            # Xử lý wallet_id: 0 thành None
-            wallet_id_val = form.wallet_id.data
-            if wallet_id_val == 0:
-                wallet_id_val = None
-
-            trans = Transaction(
-                user_id=current_user.id,
-                wallet_id=wallet_id_val,
-                date=form.date.data,
-                description=form.description.data,
-                amount=form.amount.data,
-                category=form.category.data,
-                type=form.type.data
-            )
-            db.session.add(trans)
-            db.session.commit()
-            flash('Đã thêm giao dịch thành công.', 'success')
-            return redirect(url_for('transactions.list_transactions'))
-        except Exception as e:
-            db.session.rollback()
-            current_app.logger.error(f"Lỗi thêm giao dịch: {str(e)}")
-            flash('Có lỗi xảy ra khi lưu giao dịch. Vui lòng thử lại.', 'danger')
-            
-    if form.errors:
-        current_app.logger.warning(f"Form giao dịch lỗi: {form.errors}")
-        
-    return render_template('transactions/form.html', form=form, title='Thêm Giao dịch')
+def save_transaction(id=None):
+    trans = own_or_404(Transaction, id) if id else Transaction(user_id=current_user.id)
+    form = json_form(TransactionForm)
+    # Chỉ nhận ví của chính user; giữ được ví hiện tại của giao dịch kể cả khi ví đó đã ẩn.
+    wallet_ids = {w.id for w in Wallet.query.filter_by(user_id=current_user.id, is_active=True)}
+    form.wallet_id.choices = [(i, '') for i in {0, trans.wallet_id or 0} | wallet_ids]
+    if not form.validate():
+        return form_errors(form)
+    trans.date = form.date.data
+    trans.description = form.description.data
+    trans.amount = form.amount.data
+    trans.category = form.category.data
+    trans.type = form.type.data
+    trans.wallet_id = form.wallet_id.data or None
+    db.session.add(trans)
+    db.session.commit()
+    return jsonify(message='Đã cập nhật giao dịch.' if id else 'Đã thêm giao dịch.')
 
 
-@bp.route('/transactions/edit/<int:id>', methods=['GET', 'POST'])
-@login_required
-def edit_transaction(id):
-    """
-    Chỉnh sửa giao dịch.
-    """
-    trans = Transaction.query.get_or_404(id)
-    if trans.user_id != current_user.id:
-        flash('Bạn không có quyền thực hiện hành động này.', 'danger')
-        return redirect(url_for('transactions.list_transactions'))
-        
-    form = TransactionForm(obj=trans)
-    
-    _populate_wallet_choices(form)
-
-    if form.validate_on_submit():
-        try:
-            trans.date = form.date.data
-            trans.description = form.description.data
-            trans.amount = form.amount.data
-            trans.category = form.category.data
-            trans.type = form.type.data
-            
-            # Xử lý wallet_id tương tự hàm Add
-            wallet_id_val = form.wallet_id.data
-            trans.wallet_id = None if wallet_id_val == 0 else wallet_id_val
-
-            db.session.commit()
-            flash('Đã cập nhật giao dịch.', 'success')
-            return redirect(url_for('transactions.list_transactions'))
-        except Exception as e:
-            db.session.rollback()
-            current_app.logger.error(f"Lỗi sửa giao dịch ID {id}: {str(e)}")
-            flash('Có lỗi xảy ra khi cập nhật. Vui lòng thử lại.', 'danger')
-            
-    if form.errors:
-        current_app.logger.warning(f"Form sửa giao dịch lỗi: {form.errors}")
-        
-    return render_template('transactions/form.html', form=form, title='Sửa Giao dịch')
-
-
-@bp.route('/transactions/delete/<int:id>', methods=['POST'])
+@bp.route('/<int:id>', methods=['DELETE'])
 @login_required
 def delete_transaction(id):
-    """
-    Xử lý yêu cầu xóa giao dịch.
-    """
-    trans = Transaction.query.get_or_404(id)
-    
-    if trans.user_id != current_user.id:
-        flash('Bạn không có quyền thực hiện hành động này.', 'danger')
-        return redirect(url_for('transactions.list_transactions'))
-        
+    db.session.delete(own_or_404(Transaction, id))
+    db.session.commit()
+    return jsonify(message='Đã xóa giao dịch.')
+
+
+@bp.route('/assign-wallet', methods=['POST'])
+@login_required
+def assign_wallet():
+    """Gán mọi giao dịch chưa có ví vào một ví đang hoạt động."""
+    wallet_id = json_body().get('wallet_id')
+    if type(wallet_id) is not int:
+        return jsonify(error='Vui lòng chọn ví.'), 400
+    wallet = own_or_404(Wallet, wallet_id)
+    if not wallet.is_active:
+        return jsonify(error='Ví này đang bị ẩn.'), 400
+    count = Transaction.query.filter_by(user_id=current_user.id, wallet_id=None).update({'wallet_id': wallet.id})
+    db.session.commit()
+    return jsonify(message=f'Đã gán {count} giao dịch vào ví "{wallet.name}".')
+
+
+@bp.route('/template')
+@login_required
+def download_template():
+    # ="YYYY-MM-DD" ép Excel giữ cột ngày ở dạng văn bản; \ufeff để Excel nhận đúng UTF-8.
+    content = (
+        '\ufeffNgày,Mô tả,Số tiền,Danh mục,Loại\r\n'
+        '="2024-05-20",Ăn sáng,50000,Ăn uống,Chi tiêu\r\n'
+        '="2024-05-21",Lương tháng 5,15000000,Lương,Thu nhập\r\n'
+    )
+    return send_file(io.BytesIO(content.encode('utf-8')), mimetype='text/csv',
+                     as_attachment=True, download_name='template_giao_dich.csv')
+
+
+def decode_csv(raw):
+    if raw.startswith((b'\xff\xfe', b'\xfe\xff')):
+        return raw.decode('utf-16', errors='replace')
+    for encoding in ('utf-8-sig', 'cp1258'):  # cp1258: tiếng Việt kiểu cũ
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return raw.decode('latin-1')
+
+
+def row_key(date, description, amount, category, type_):
+    return iso_date(date), description, float(amount), category, type_
+
+
+def existing_keys(start, end):
+    rows = db.session.query(Transaction.date, Transaction.description, Transaction.amount,
+                            Transaction.category, Transaction.type).filter(
+        Transaction.user_id == current_user.id,
+        db.func.date(Transaction.date) >= start, db.func.date(Transaction.date) <= end)
+    return Counter(row_key(*r) for r in rows)
+
+
+def parse_row(row):
+    """Chuyển một dòng CSV thành dữ liệu giao dịch; ValueError nếu dòng không hợp lệ."""
+    values = {k: (row.get(k) or '').strip() for k in COLUMN_LABELS}
+    match = re.search(r'\d{4}-\d{2}-\d{2}', values['date'])
+    if not match:
+        raise ValueError('ngày phải có dạng YYYY-MM-DD')
     try:
-        db.session.delete(trans)
-        db.session.commit()
-        flash('Đã xóa giao dịch.', 'success')
-    except Exception as e:
-        db.session.rollback()
-        current_app.logger.error(f"Lỗi xóa giao dịch ID {id}: {str(e)}")
-        flash('Có lỗi xảy ra khi xóa. Vui lòng thử lại sau.', 'danger')
-        
-    return redirect(url_for('transactions.list_transactions'))
+        date = datetime.strptime(match.group(), '%Y-%m-%d').date()
+    except ValueError:
+        raise ValueError('ngày không tồn tại')
+
+    amount = abs(parse_vnd_amount(values['amount']) or 0)
+    if not 0 < amount <= MAX_AMOUNT:
+        raise ValueError('số tiền không hợp lệ')
+    if not 0 < len(values['description']) <= 200:
+        raise ValueError('mô tả trống hoặc dài quá 200 ký tự')
+
+    type_ = TYPE_MAP.get(values['type'].lower())
+    if not type_:
+        raise ValueError('loại phải là "Chi tiêu" hoặc "Thu nhập"')
+    category = CATEGORY_MAP.get(values['category'].lower(), 'other')
+    if category not in (INCOME_CATEGORIES if type_ == 'income' else EXPENSE_CATEGORIES):
+        raise ValueError('danh mục không khớp với loại giao dịch')
+    return {'date': date, 'description': values['description'], 'amount': amount, 'category': category, 'type': type_}
 
 
-@bp.route('/transactions/import', methods=['POST'])
+@bp.route('/import', methods=['POST'])
 @login_required
 def import_csv():
-    """
-    Import giao dịch từ file CSV.
-    
-    TƯ DUY GIẢI THUẬT XỬ LÝ FILE CSV ĐA NGÔN NGỮ:
-    1. Đọc file: Ưu tiên utf-8-sig để tự động xóa ký tự BOM (\ufeff) thường gặp ở file Excel. Có fallback cho các bảng mã cũ.
-    2. Đọc Header: Dùng csv.Sniffer() để tự động nhận diện dấu phân cách (phẩy, chấm phẩy).
-    3. Chuẩn hóa Header: Xây dựng từ điển ánh xạ từ tiếng Việt (có dấu/không dấu) sang chuẩn tiếng Anh nội bộ.
-    4. Xử lý Row (Dòng dữ liệu): 
-       - Ngày: Dùng Regex tìm định dạng YYYY-MM-DD.
-       - Số tiền: Làm sạch dấu phẩy/chấm phân cách (VD: "40,000" -> "40000") trước khi ép kiểu float.
-       - Danh mục & Loại: Ánh xạ từ tiếng Việt sang tiếng Anh chuẩn để đồng bộ với Database và Dashboard.
-    5. Lưu trữ: Dùng bulk_save_objects để tối ưu hiệu suất (chèn theo lô 500 dòng) thay vì commit từng dòng.
-    """
-    if 'csv_file' not in request.files:
-        flash('Chưa có file nào được tải lên.', 'danger')
-        return redirect(url_for('transactions.list_transactions'))
-        
-    file = request.files['csv_file']
-    if file.filename == '':
-        flash('File rỗng.', 'danger')
-        return redirect(url_for('transactions.list_transactions'))
+    file = request.files.get('csv_file')
+    if not file or not file.filename:
+        return jsonify(error='Chưa có file nào được tải lên.'), 400
+    text = decode_csv(file.read()).replace('\x00', '')
 
+    header = text.split('\n', 1)[0]
+    delimiter = max(',;\t', key=header.count)
+    reader = csv.DictReader(io.StringIO(text, newline=''), delimiter=delimiter)
+    names = [(f or '').strip().lower() for f in reader.fieldnames or []]
+    reader.fieldnames = [COLUMN_MAP.get(n, n) for n in names]
+    missing = [label for key, label in COLUMN_LABELS.items() if key not in reader.fieldnames]
+    if missing:
+        return jsonify(error=f'File CSV thiếu cột: {", ".join(missing)}. Hãy tải file mẫu để xem cấu trúc.'), 400
+
+    wallet = Wallet.query.filter_by(user_id=current_user.id, is_active=True).order_by(Wallet.id).first()
+    parsed, skipped = [], []
     try:
-        file_content = file.read()
-        
-        # Bước 1: Xử lý Encoding (Mã hóa file)
-        if isinstance(file_content, bytes):
-            if file_content.startswith(b'\xff\xfe') or file_content.startswith(b'\xfe\xff'):
-                file_content = file_content.decode('utf-16')
-            else:
-                try:
-                    # utf-8-sig giúp tự động loại bỏ ký tự BOM (thường có ở file xuất từ Excel)
-                    file_content = file_content.decode('utf-8-sig')
-                except UnicodeDecodeError:
-                    try:
-                        file_content = file_content.decode('cp1258') # Tiếng Việt cũ
-                    except UnicodeDecodeError:
-                        file_content = file_content.decode('latin-1', errors='replace')
-        
-        file_content = file_content.replace('\x00', '')
-        stream = io.StringIO(file_content, newline='')
-        
-        # Bước 2: Nhận diện dấu phân cách của file CSV (phẩy, chấm phẩy, tab...)
-        try:
-            dialect = csv.Sniffer().sniff(stream.read(1024))
-            stream.seek(0)
-        except csv.Error:
-            dialect = 'excel' # Mặc định nếu không nhận diện được
-
-        csv_input = csv.DictReader(stream, dialect=dialect)
-        
-        # Bước 3: Chuẩn hóa Header & Ánh xạ Tiếng Việt -> Tiếng Anh
-        if not csv_input.fieldnames:
-            flash('File CSV trống hoặc không có dòng tiêu đề.', 'danger')
-            return redirect(url_for('transactions.list_transactions'))
-
-        column_mapping = {
-            'ngày': 'date', 'ngay': 'date', 'date': 'date',
-            'mô tả': 'description', 'mo ta': 'description', 'description': 'description',
-            'số tiền': 'amount', 'so tien': 'amount', 'amount': 'amount',
-            'danh mục': 'category', 'danh muc': 'category', 'category': 'category',
-            'loại': 'type', 'loai': 'type', 'type': 'type'
-        }
-        
-        normalized_fieldnames = []
-        for f in csv_input.fieldnames:
-            clean_name = str(f).replace('\ufeff', '').strip().lower()
-            mapped_name = column_mapping.get(clean_name, clean_name)
-            normalized_fieldnames.append(mapped_name)
-            
-        csv_input.fieldnames = normalized_fieldnames
-
-        # Kiểm tra các cột bắt buộc
-        required_fields = {'date', 'description', 'amount', 'category', 'type'}
-        if not required_fields.issubset(set(csv_input.fieldnames)):
-            missing = required_fields - set(csv_input.fieldnames)
-            
-            field_vn_names = {
-                'date': 'Ngày',
-                'description': 'Mô tả',
-                'amount': 'Số tiền',
-                'category': 'Danh mục',
-                'type': 'Loại'
-            }
-            missing_vn = [field_vn_names.get(f, f) for f in missing]
-            
-            flash(f'File CSV thiếu các cột bắt buộc: {", ".join(missing_vn)}. Vui lòng tải file mẫu để xem lại cấu trúc.', 'danger')
-            return redirect(url_for('transactions.list_transactions'))
-
-        # TƯ DUY FIX LỖI MAP TIẾNG VIỆT:
-        # Xây dựng từ điển ánh xạ cả tiếng Việt (có dấu, không dấu) và tiếng Anh về chuẩn nội bộ.
-        # Giúp người dùng không cần biết tiếng Anh vẫn có thể import file chính xác.
-        category_map = {
-            'ăn uống': 'food', 'an uong': 'food', 'food': 'food',
-            'di chuyển': 'transport', 'di chuyen': 'transport', 'transport': 'transport',
-            'học tập': 'education', 'hoc tap': 'education', 'education': 'education',
-            'giải trí': 'entertainment', 'giai tri': 'entertainment', 'entertainment': 'entertainment',
-            'mua sắm': 'shopping', 'mua sam': 'shopping', 'shopping': 'shopping',
-            'hóa đơn': 'bills', 'hoa don': 'bills', 'bills': 'bills',
-            'lương': 'salary', 'luong': 'salary', 'salary': 'salary',
-            'khác': 'other', 'khac': 'other', 'other': 'other'
-        }
-        
-        type_map = {
-            'chi tiêu': 'expense', 'chi tieu': 'expense', 'chi': 'expense', 'expense': 'expense',
-            'thu nhập': 'income', 'thu nhap': 'income', 'thu': 'income', 'income': 'income'
-        }
-
-        default_wallet = current_user.wallets.filter_by(is_active=True).order_by(Wallet.id).first()
-        default_wallet_id = default_wallet.id if default_wallet else None
-
-        count_success = 0
-        count_error = 0
-        batch = []
-        
-        # Bước 4 & 5: Đọc từng dòng, xử lý dữ liệu và lưu theo lô
-        for row in csv_input:
+        for row in reader:
             try:
-                date_str = row.get('date', '').strip()
-                amount_str = row.get('amount', '').strip()
-                desc_str = row.get('description', '').strip()
-                
-                # 4.1. Xử lý Ngày tháng
-                date_match = re.search(r'\d{4}-\d{2}-\d{2}', date_str)
-                if not date_match:
-                    count_error += 1
-                    continue 
-                date_obj = datetime.strptime(date_match.group(), '%Y-%m-%d').date()
+                parsed.append(parse_row(row))
+            except ValueError as e:
+                skipped.append(f'Dòng {reader.line_num}: {e}')
+    except csv.Error:
+        return jsonify(error='Không đọc được file CSV. Hãy kiểm tra lại định dạng.'), 400
 
-                # 4.2. Xử lý Số tiền
-                clean_amount_str = amount_str.replace(',', '').replace('.', '')
-                amount_match = re.search(r'\d+', clean_amount_str)
-                if not amount_match:
-                    count_error += 1
-                    continue
-                amount_val = float(amount_match.group())
+    # Đếm theo số lần xuất hiện: hai ly cà phê giống nhau trong một file là hợp lệ,
+    # còn nhập lại đúng file đó thì mọi dòng đều đã có.
+    rows, duplicates = [], 0
+    if parsed:
+        dates = [values['date'] for values in parsed]
+        existing = existing_keys(min(dates), max(dates))
+        for values in parsed:
+            key = row_key(values['date'], values['description'], values['amount'], values['category'], values['type'])
+            if existing[key]:
+                existing[key] -= 1
+                duplicates += 1
+            else:
+                rows.append({'user_id': current_user.id, 'wallet_id': wallet.id if wallet else None, **values})
 
-                # 4.3. Xử lý Danh mục (Ánh xạ sang tiếng Anh)
-                cat_raw = str(row.get('category', '')).strip().lower()
-                cat_str = category_map.get(cat_raw, 'other') # Mặc định là other nếu không khớp
-                
-                # 4.4. Xử lý Loại (Ánh xạ sang tiếng Anh)
-                type_raw = str(row.get('type', '')).strip().lower()
-                type_str = type_map.get(type_raw, 'expense') # Mặc định là expense nếu không khớp
-                    
-            except Exception as e:
-                current_app.logger.debug(f"Lỗi parse dòng CSV: {row} - Error: {str(e)}")
-                count_error += 1
-                continue 
-                
-            trans = Transaction(
-                user_id=current_user.id,
-                wallet_id=default_wallet_id,
-                date=date_obj,
-                description=desc_str,
-                amount=amount_val,
-                category=cat_str,
-                type=type_str
-            )
-            batch.append(trans)
-            count_success += 1
-            
-            if len(batch) >= 500:
-                db.session.bulk_save_objects(batch)
-                db.session.commit()
-                batch = []
-                
-        if batch:
-            db.session.bulk_save_objects(batch)
-            db.session.commit()
-            
-        msg = f'Đã nhập thành công {count_success} giao dịch.'
-        if count_error > 0:
-            msg += f' Có {count_error} dòng bị bỏ qua do sai định dạng dữ liệu.'
-            flash(msg, 'warning') 
-        else:
-            flash(msg, 'success') 
-        
-    except Exception as e:
-        db.session.rollback()
-        current_app.logger.error(f"Lỗi Import CSV: {str(e)}")
-        flash(f'Lỗi xử lý file: {str(e)}', 'danger')
-
-    return redirect(url_for('transactions.list_transactions'))
+    if rows:
+        db.session.execute(db.insert(Transaction), rows)
+        db.session.commit()  # một lần duy nhất: hoặc vào hết, hoặc không dòng nào
+    return jsonify(imported=len(rows), skipped=len(skipped), duplicates=duplicates, errors=skipped[:10], wallet=wallet.name if wallet else None)

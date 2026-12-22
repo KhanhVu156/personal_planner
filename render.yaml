@@ -3,6 +3,7 @@ services:
     name: personal-planner
     env: python
     plan: free
+    healthCheckPath: /api/me
     buildCommand: pip install -r requirements.txt
     # TƯ DUY: Dùng lệnh flask db upgrade chuẩn thay vì python -m flask để gọn hơn.
     # Nếu lệnh upgrade thất bại, Gunicorn sẽ không được chạy (đảm bảo an toàn DB).

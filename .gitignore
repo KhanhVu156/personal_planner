@@ -31,3 +31,5 @@ instance/
 .DS_Store
 Thumbs.db
 tailwindcss.exe
+# Frontend
+frontend/node_modules/

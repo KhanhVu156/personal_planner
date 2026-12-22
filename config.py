@@ -61,11 +61,11 @@ class Config:
         }
     else:
         # --- LOCAL: SQLite File ---
-        SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.path.join(basedir, 'app.db')
+        SQLALCHEMY_DATABASE_URI = 'sqlite:///' + os.environ.get('SQLITE_PATH', os.path.join(basedir, 'app.db'))
         SQLALCHEMY_ENGINE_OPTIONS = {
             "pool_pre_ping": True,
             # TƯ DUY: Bật check_same_thread=False cho phép SQLite xử lý đa luồng (Gunicorn threads)
-            "connect_args": {"check_same_thread": False}
+            "connect_args": {"check_same_thread": False, "timeout": 20}  # chờ tới lượt ghi thay vì báo lỗi "database is locked"
         }
 
     SQLALCHEMY_TRACK_MODIFICATIONS = False
@@ -92,6 +92,15 @@ class Config:
     SESSION_COOKIE_SECURE = IS_PRODUCTION
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = 'Lax'
+
+    # Render đứng sau Cloudflare: CF-Connecting-IP không giả mạo được, còn X-Forwarded-For thì có.
+    CLIENT_IP_HEADER = 'CF-Connecting-IP' if IS_PRODUCTION else None
+
+    # Đủ rộng cho cả lớp học hoặc văn phòng dùng chung một IP
+    API_REQUESTS_PER_MINUTE = 600
+
+    # Token CSRF sống theo session; mặc định 1 giờ làm form báo lỗi khi mở tab lâu.
+    WTF_CSRF_TIME_LIMIT = None
 
     # Bổ sung cấu hình bảo mật cho Remember Cookie để đồng bộ với Session Cookie
     REMEMBER_COOKIE_SECURE = IS_PRODUCTION

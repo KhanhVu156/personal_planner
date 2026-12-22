@@ -9,7 +9,7 @@
 [![Turso](https://img.shields.io/badge/Turso-LibSQL-black)](https://turso.tech/)
 [![Redis](https://img.shields.io/badge/Redis-Cloud%20Caching-red)](https://upstash.com/)
 [![Brevo](https://img.shields.io/badge/Brevo-Email%20API-blue)](https://brevo.com/)
-[![Tailwind](https://img.shields.io/badge/Tailwind-CSS-38B2AC)](https://tailwindcss.com/)
+[![React](https://img.shields.io/badge/React-19-61DAFB)](https://react.dev/)
 
 ---
 
@@ -34,8 +34,12 @@
   `python run.py`
 * **Chạy Production (Gunicorn):**
   `gunicorn -c gunicorn.conf.py run:app`
-* **Build giao diện Tailwind CSS:**
-  `python -m tailwindcss_bin -i ./app/static/css/input.css -o ./app/static/css/style.css --minify`
+* **Build giao diện React:**
+  `cd frontend && pnpm install && pnpm build`
+* **Chạy nhiều bản app sau bộ cân bằng tải (Docker):**
+  `docker compose up -d --build`
+* **Chạy test backend:**
+  `pip install pytest && python -m pytest tests`
 
 ### 4. Quy ước
 
@@ -46,9 +50,8 @@
 
 ### 5. Minh chứng
 
-* **Giao diện:** Hỗ trợ Dark/Light mode, Skeleton Loading, biểu đồ Chart.js, phân loại công việc trực quan bằng Ma trận Eisenhower. Tích hợp Landing Page riêng biệt với hiệu ứng chuyển cảnh mượt mà.
-* **Hiệu năng:** Tốc độ phản hồi API Dashboard `< 200ms` nhờ Redis Cache.
-* **Mã nguồn:** Được tổ chức theo mô hình App Factory, Blueprints rõ ràng, tách biệt Base Template cho Public và Private.
+* **Giao diện:** Hỗ trợ Dark/Light mode, biểu đồ ngân sách và dự báo, phân loại công việc trực quan bằng Ma trận Eisenhower.
+* **Mã nguồn:** Được tổ chức theo mô hình App Factory, Blueprints rõ ràng, giao diện React tách riêng trong `frontend/`.
 
 ---
 
@@ -65,27 +68,24 @@
 ### 1. Kiến trúc Phân tán & Tối ưu hóa (System Architecture)
 
 * **Turso (LibSQL) Database:** Sử dụng Turso Cloud Database cho Production, đảm bảo đồng bộ dữ liệu và chống mất mát khi server restart.
-* **Upstash Redis Caching:** Lưu đệm API Dashboard, giảm 90% truy vấn DB. Tự động Fallback sang `SimpleCache` nếu mất kết nối Redis.
+* **Upstash Redis:** Ghi nhớ email cảnh báo đã gửi trong ngày. Tự động Fallback sang `SimpleCache` nếu mất kết nối Redis.
 * **Nén Phản Hồi (Gzip/Brotli):** Tích hợp `Flask-Compress` giúp tiết kiệm 80% băng thông.
 * **SQL Aggregation:** Sử dụng `func.sum()`, `group_by()` để DB tính toán, giảm tải RAM server.
 * **Brevo Email API:** Chuyển đổi từ giao thức SMTP sang Brevo API (giao thức HTTPS - Port 443). Giải pháp này giúp vượt qua rào cản chặn cổng SMTP (25, 465, 587) của các Cloud Provider như Render Free Tier, đảm bảo tính năng gửi email (Liên hệ, Quên mật khẩu, Cảnh báo) hoạt động ổn định 100%.
 
 ### 2. Tối ưu hóa Thuật toán (Không dùng AI)
 
-* **Weekday Moving Average:** Dự báo chi tiêu 7 ngày tới dựa trên thói quen chi tiêu theo từng thứ trong tuần.
+* **Weekday Moving Average:** Dự báo chi tiêu 7 ngày tới theo mức chi trung bình của từng thứ trong 4 tuần gần nhất.
 * **Dynamic Budget Allocation:** Phân bổ ngân sách dựa trên Lịch sử chi tiêu + Trọng số ưu tiên.
 * **Làm tròn 10k VNĐ:** Tự động làm tròn số tiền phân bổ và bù trừ sai số vào danh mục "Khác".
 * **Ma trận Eisenhower (Eisenhower Matrix):** Tự động phân loại và sắp xếp công việc dựa trên 2 trục: **Quan trọng** (Cột mốc/Milestone) và **Khẩn cấp** (Hạn chót <= 3 ngày). Giao diện tự động gắn nhãn (Làm ngay, Lên lịch, Nhanh gọn, Bình thường) giúp người dùng tối ưu hóa thời gian.
 
-### 3. Trực quan hóa & Trải nghiệm UI/UX
+### 3. Giao diện
 
-* **Hệ thống Template Kép:** Tách biệt `base.html` (cho khu vực Dashboard yêu cầu đăng nhập) và `base_public.html` (cho Landing Page và các trang tĩnh).
-* **Smooth Navigation:** Tích hợp hiệu ứng chuyển cảnh (fade overlay) linh hoạt bằng Vanilla JS, đảm bảo tính thẩm mỹ khi chuyển đổi giữa các trang public.
-* **HTMX + View Transitions:** Chuyển trang mượt mà không cần SPA framework trong khu vực Dashboard.
-* **AJAX Slider:** Kéo thanh trượt tiến độ công việc, tự động tính toán lại trạng thái và lưu DB.
-* **Skeleton Loading:** Hiệu ứng "Khung xương" trong lúc chờ API.
-* **Import CSV thông minh:** Tự nhận diện bảng mã (UTF-8, CP1258), chống tràn RAM bằng Bulk Insert.
-* **Custom Modal:** Thay thế `confirm()` mặc định bằng Modal thiết kế riêng.
+* **React SPA** (Vite, React Router). Flask phục vụ bản build trong `app/static/dist` và trả JSON ở `/api`.
+* **Hệ thiết kế:** theo [DESIGN.md](DESIGN.md) (Mercury, từ [awesome-design-md](https://github.com/VoltAgent/awesome-design-md)).
+* **Biểu đồ:** bullet chart cho chi tiêu so với hạn mức; biểu đồ cột cho chi tiêu 14 ngày và dự báo 7 ngày.
+* **Import CSV:** nhận diện bảng mã và dấu phân cách, báo rõ dòng nào bị bỏ qua và lý do.
 
 ---
 
@@ -95,7 +95,7 @@
 | ------------ | ----------- |
 | **Backend** | Python 3.10+, Flask 2.3.3, SQLAlchemy |
 | **Caching** | Redis (Upstash Cloud), Flask-Caching |
-| **Frontend** | Tailwind CSS v4, HTMX, Chart.js, Vanilla JS |
+| **Frontend** | React 19, React Router, Recharts, Vite |
 | **Database** | SQLite (Local), Turso LibSQL (Production) |
 | **Scheduler** | APScheduler (Cronjobs gửi mail cảnh báo) |
 | **Email API** | Brevo (sib-api-v3-sdk) |
@@ -108,43 +108,18 @@
 ```text
 personal_planner/
 ├── app/
-│   ├── routes/
-│   │   ├── api.py              # API Endpoints (Dashboard, Financial Plan)
-│   │   ├── auth.py             # Xác thực (Đăng nhập, Đăng ký, Quên MK)
-│   │   ├── budgets.py          # Quản lý Ngân sách
-│   │   ├── dashboard.py        # Trang Tổng quan
-│   │   ├── main.py             # Route công khai (Landing, Guide, Privacy, Contact)
-│   │   ├── tasks.py            # Quản lý Công việc
-│   │   ├── transactions.py     # Quản lý Giao dịch (Import CSV)
-│   │   └── wallet.py           # Quản lý Ví (Soft/Hard Delete)
-│   ├── services/
-│   │   └── financial_planner.py# Thuật toán chia ngân sách & làm tròn 10k
-│   ├── static/
-│   │   ├── css/                # Tailwind CSS (style.css, input.css)
-│   │   └── js/                 # Mã JS (main.js - Event Delegation)
-│   ├── templates/              # Jinja2 Templates
-│   │   ├── auth/               # Giao diện Đăng nhập/Đăng ký
-│   │   ├── budgets/            # Giao diện Ngân sách
-│   │   ├── dashboard/          # Giao diện Tổng quan
-│   │   ├── pages/              # Các trang tĩnh công khai (contact.html, guide.html, privacy.html)
-│   │   ├── tasks/              # Giao diện Công việc
-│   │   ├── transactions/       # Giao diện Giao dịch
-│   │   ├── wallet/             # Giao diện Ví
-│   │   ├── base.html           # Template gốc cho Dashboard (Private)
-│   │   ├── base_public.html    # Template gốc cho Landing Page & các trang public
-│   │   └── landing.html        # Giao diện trang chủ giới thiệu
-│   ├── __init__.py             # App Factory & Extensions (DB, Cache, Brevo API)
-│   ├── forms.py                # WTForms Validations
-│   ├── models.py               # SQLAlchemy Models (User, Trans, Task)
-│   └── scheduler.py            # Cronjobs gửi mail cảnh báo
-├── migrations/                 # Thư mục quản lý DB Migration (Alembic)
-├── .env                        # Biến môi trường (Không push lên Git)
-├── config.py                   # Cấu hình môi trường (DB, Brevo, Redis)
-├── environment.yml             # Môi trường Conda (Local)
-├── gunicorn.conf.py            # Cấu hình Production Server (gthread)
-├── render.yaml                 # Cấu hình Deploy trên Render
-├── requirements.txt            # Thư viện Python (Production)
-└── run.py                      # Entry point khởi chạy Server
+│   ├── routes/             # API JSON: auth, transactions, wallet, budgets, tasks, api (dashboard); main phục vụ SPA
+│   ├── services/           # Thuật toán chia ngân sách
+│   ├── static/dist/        # Bản build React (commit kèm để Render không cần Node)
+│   ├── utils/              # Hàm dùng chung cho API (đọc tiền, form JSON, kiểm tra quyền sở hữu)
+│   ├── forms.py            # WTForms validation
+│   ├── models.py           # SQLAlchemy models
+│   └── scheduler.py        # Email nhắc hạn và cảnh báo ngân sách
+├── deploy/nginx.conf       # Cân bằng tải và giới hạn truy cập (dùng với compose.yaml)
+├── frontend/src/           # Mã nguồn React
+├── tests/                  # Test API
+├── migrations/             # Alembic
+└── DESIGN.md               # Quy chuẩn giao diện
 ```
 
 ---
@@ -159,15 +134,15 @@ conda activate personal_planner
 pip install -r requirements.txt
 ```
 
-### Bước 2: Build giao diện Tailwind CSS
+### Bước 2: Build giao diện (chỉ cần khi sửa code trong `frontend/`)
 
 ```bash
-# Cài đặt Tailwind CLI qua pip
-pip install tailwindcss-bin
-
-# Build file CSS tĩnh (Bắt buộc phải chạy lại mỗi khi thêm class mới trong HTML)
-python -m tailwindcss_bin -i ./app/static/css/input.css -o ./app/static/css/style.css --minify
+cd frontend
+pnpm install
+pnpm build   # ghi ra app/static/dist, nhớ commit kèm
 ```
+
+Khi phát triển: chạy `python run.py` và `pnpm dev` song song, mở địa chỉ Vite in ra.
 
 ### Bước 3: Cấu hình biến môi trường
 
@@ -194,43 +169,51 @@ Truy cập giao diện tại: **<http://127.0.0.1:5000>**
 
 ---
 
-## 🌐 RESTful API
+## 🌐 API
 
-### 1. Lấy thông số Dashboard (Có Cache)
+Mọi API trả JSON. Request thay đổi dữ liệu cần header `X-CSRFToken` lấy từ `GET /api/me`. Lỗi có dạng `{"error": "...", "errors": {"ten_truong": "..."}}`.
 
-`GET /api/dashboard-stats?month=1&year=2024`
+| Nhóm | Endpoint |
+| --- | --- |
+| Tài khoản | `GET /api/me`, `POST /api/login`, `register`, `logout`, `demo`, `forgot-password`, `reset-password/<token>`, `change-password` |
+| Tổng quan | `GET /api/dashboard-stats?month=&year=`, `POST /api/financial-plan` |
+| Giao dịch | `GET/POST /api/transactions`, `GET/PUT/DELETE /api/transactions/<id>`, `POST /api/transactions/import`, `POST /api/transactions/assign-wallet`, `GET /api/transactions/template` |
+| Ví | `GET/POST /api/wallets`, `PUT/DELETE /api/wallets/<id>`, `POST /api/wallets/<id>/hide`, `restore` |
+| Ngân sách | `GET/POST /api/budgets`, `DELETE /api/budgets/<id>` |
+| Công việc | `GET/POST /api/tasks`, `GET/PUT/DELETE /api/tasks/<id>`, `POST /api/tasks/<id>/progress` |
+| Khác | `POST /api/contact` |
 
-* Trả về thông tin Thu/Chi, Tài sản, Ngân sách, Dự báo chi tiêu 7 ngày tới, Insight.
-* **Cập nhật:** Trả về danh sách Công việc sắp tới kèm theo trường `milestone` (Boolean) để Frontend render Ma trận Eisenhower.
+---
 
-### 2. Lập kế hoạch tài chính (Phân bổ ngân sách)
+## ⚖️ Cân bằng tải & chống tấn công
 
-`POST /api/financial-plan`
+```bash
+# Cần SECRET_KEY trong .env. Mở http://localhost:8080
+docker compose up -d --build
+APP_REPLICAS=5 docker compose up -d   # tăng số bản app
+```
 
-* **Body:** JSON chứa thu nhập, tỷ lệ tiết kiệm, khu vực kinh tế.
-* **Kết quả:** Phân bổ ngân sách đề xuất (đã bù trượt giá lạm phát) và số tiền tiết kiệm.
+nginx chia request cho bản app đang ít việc nhất và bỏ qua bản bị chết. Redis giữ bộ đếm chung, nên giới hạn số lần thử và việc gửi email không bị nhân lên theo số bản app. Khi mở ra Internet cần thêm HTTPS ở phía trước.
 
-### 3. Cập nhật tiến độ công việc
+| Nguy cơ | Cách xử lý |
+| --- | --- |
+| Dò mật khẩu | 10 lần/15 phút cho mỗi email và IP, 50 lần/15 phút cho mỗi IP |
+| Spam form | Đăng ký và dùng thử 30 lần/giờ, liên hệ 5 lần/giờ, quên mật khẩu 3 lần/giờ cho mỗi email |
+| Gọi API dồn dập | App: 600 lần/phút cho mỗi IP. nginx: 20 lần/giây, 50 kết nối cho mỗi IP, ngắt client gửi nhỏ giọt |
+| SQL injection | Mọi truy vấn đi qua SQLAlchemy với tham số tách riêng; có test thử tấn công |
 
-`POST /tasks/update_progress/<id>`
-
-* **Body:** JSON chứa `progress` (0-100). Tự động đổi trạng thái task sang `done` nếu 100%.
-
-### 4. Import Giao dịch từ CSV
-
-`POST /transactions/import`
-
-* Hỗ trợ upload file, tự động nhận diện delimiter và encoding.
+Các lớp trên chặn được lạm dụng từ một số ít IP. DDoS phân tán băng thông lớn phải chặn ở tầng mạng (Render/Cloudflare), không chặn được trong mã nguồn.
 
 ---
 
 ## ⚠️ Giới hạn & Lưu ý kỹ thuật
 
+* **Render Free chỉ chạy một bản app:** `compose.yaml` dành cho máy chủ riêng. Trên Render, muốn chạy nhiều bản phải nâng gói trả phí rồi tăng số instance; Render tự chia tải. Khi đó cần có `REDIS_URL`.
+
 * **Render Free Tier (512MB RAM):** Render sẽ tự động "ngủ đông" (Spin down) nếu không có truy cập trong 15 phút. Sử dụng **UptimeRobot** để ping giữ web luôn "thức".
 * **Lỗi build `libsql` trên Windows:** Gói `sqlalchemy-libsql` không hỗ trợ compile trên Windows. File `requirements.txt` đã cấu hình tự động bỏ qua gói này trên Windows.
 * **Xử lý Timezone:** Lưu trữ UTC dưới DB, nhưng mọi tính toán trong Scheduler ép sang giờ Việt Nam (`Asia/Ho_Chi_Minh`) để tránh lệch 7 giờ.
-* **Xử lý ngày tháng (Frontend):** Hàm parse ngày tháng trong JS đã được custom để đọc đúng định dạng `DD/MM/YYYY` (tránh lỗi `Invalid Date` của trình duyệt) khi tính toán Ma trận Eisenhower.
-* **Đồng bộ CSS (Tailwind CLI):** Do dự án không sử dụng CDN cho các trang nội bộ (Dashboard), bất kỳ class Tailwind mới nào được thêm vào template đều yêu cầu phải chạy lại lệnh build CSS (Bước 2) để sinh ra mã. Đối với `base_public.html`, dự án sử dụng cấu hình riêng để đảm bảo giao diện Landing Page luôn ổn định.
+* **Bản build React:** Render chỉ cài Python, nên phải chạy `pnpm build` và commit `app/static/dist` sau mỗi lần sửa giao diện.
 * **Lưu ý về Brevo API trên Render:** Do Render chặn cổng SMTP, hệ thống bắt buộc phải dùng Brevo API. Nếu gặp lỗi `401 Unauthorized`, bạn cần vào phần **Settings > Security > Authorized IPs** trên Brevo và tắt tính năng chặn IP đối với API Key (Deactivate for API keys) vì IP của Render thay đổi liên tục.
 
 ---

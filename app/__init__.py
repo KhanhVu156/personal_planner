@@ -1,12 +1,14 @@
 import os
-from flask import Flask, request, current_app
+from flask import Flask, jsonify, request, current_app
 from flask_sqlalchemy import SQLAlchemy
 from flask_login import LoginManager
 from flask_migrate import Migrate
-from flask_wtf.csrf import CSRFProtect, generate_csrf
+from flask_wtf.csrf import CSRFError, CSRFProtect
 from flask_caching import Cache
 from flask_compress import Compress
 from flask_apscheduler import APScheduler
+from cachelib import SimpleCache
+from werkzeug.exceptions import HTTPException
 from config import Config
 
 # TƯ DUY TỐI ƯU: Import Brevo SDK thay vì Flask-Mail
@@ -65,6 +67,7 @@ def send_email(subject, recipient, html_content, text_content=None):
 
 
 def create_app(config_class=Config):
+    from app.utils import client_ip, rate_limit
     global brevo_api_instance
     
     app = Flask(__name__)
@@ -93,27 +96,28 @@ def create_app(config_class=Config):
     cache_config = {
         'CACHE_TYPE': 'SimpleCache', # Mặc định là RAM
         'CACHE_DEFAULT_TIMEOUT': 10,
+        'CACHE_THRESHOLD': 10000,
     }
     
     if redis_url:
-        # Upstash yêu cầu TLS (rediss://) thay vì redis://
-        if redis_url.startswith('redis://'):
+        # Upstash yêu cầu TLS (rediss://); Redis nội bộ trong compose.yaml thì không có TLS
+        if 'upstash.io' in redis_url:
             redis_url = redis_url.replace('redis://', 'rediss://', 1)
-            
-        if redis_url.startswith('rediss://'):
+
+        if redis_url.startswith(('redis://', 'rediss://')):
             try:
                 test_cfg = {
                     'CACHE_TYPE': 'RedisCache',
                     'CACHE_REDIS_URL': redis_url,
                     'CACHE_DEFAULT_TIMEOUT': 10,
                     # Bỏ qua kiểm tra chứng chỉ SSL nghiêm ngặt của Upstash để tránh lỗi timeout
-                    'CACHE_OPTIONS': {'ssl_cert_reqs': 'none'} 
+                    'CACHE_OPTIONS': {'ssl_cert_reqs': 'none'} if redis_url.startswith('rediss://') else {}
                 }
                 probe = Cache()
                 probe.init_app(app, config=test_cfg)
                 probe.get('__probe__') # Test kết nối thực tế
                 cache_config = test_cfg
-                app.logger.info("[Cache] Đang sử dụng Upstash Redis (TLS).")
+                app.logger.info("[Cache] Đang sử dụng Redis.")
             except Exception as e:
                 app.logger.warning(f"[Cache] Redis không khả dụng ({e}). Fallback SimpleCache.")
         else:
@@ -131,57 +135,60 @@ def create_app(config_class=Config):
 
     Migrate(app, db)
 
-    # Cấu hình Login
-    login_manager.login_view = 'auth.login'
-    login_manager.login_message = None 
-    login_manager.login_message_category = 'info'
+    # Chặn một IP gọi dồn dập làm nghẽn các luồng xử lý. Đếm trong RAM để không tốn thêm lượt gọi Redis.
+    request_counts = SimpleCache(threshold=10000)
 
-    os.makedirs(os.path.join(app.root_path, 'static', 'models'), exist_ok=True)
+    @app.before_request
+    def limit_requests():
+        if request.path.startswith('/api/'):
+            rate_limit('api', client_ip(), app.config['API_REQUESTS_PER_MINUTE'], 1, request_counts)
+
+    @login_manager.unauthorized_handler
+    def unauthorized():
+        return jsonify(error='Vui lòng đăng nhập để tiếp tục.'), 401
+
+    @app.errorhandler(HTTPException)
+    def http_error(e):
+        if isinstance(e, CSRFError):
+            return jsonify(error='Phiên làm việc đã hết hạn. Vui lòng tải lại trang.'), 400
+        messages = {404: 'Không tìm thấy dữ liệu.', 413: 'File quá lớn (tối đa 5 MB).'}
+        return jsonify(error=messages.get(e.code, e.description)), e.code
+
+    @app.errorhandler(Exception)
+    def server_error(e):
+        db.session.rollback()
+        app.logger.exception('Lỗi không xử lý được: %s %s', request.method, request.path)
+        return jsonify(error='Máy chủ gặp lỗi. Vui lòng thử lại sau.'), 500
 
     # ==================== ĐĂNG KÝ BLUEPRINTS ====================
-    # Đăng ký blueprint main để xử lý trang chủ (Landing Page)
-    from app.routes.main import bp as main_bp
-    app.register_blueprint(main_bp)
-
     from app.routes.auth import bp as auth_bp
     app.register_blueprint(auth_bp)
-    
-    from app.routes.dashboard import bp as dashboard_bp
-    app.register_blueprint(dashboard_bp)
-    
+
     from app.routes.transactions import bp as transactions_bp
     app.register_blueprint(transactions_bp)
-    
+
     from app.routes.budgets import bp as budgets_bp
     app.register_blueprint(budgets_bp)
-    
+
     from app.routes.tasks import bp as tasks_bp
     app.register_blueprint(tasks_bp)
-    
+
     from app.routes.wallet import bp as wallets_bp
     app.register_blueprint(wallets_bp)
-    
+
     from app.routes.api import bp as api_bp
     app.register_blueprint(api_bp)
 
-    @app.context_processor
-    def inject_csrf_token():
-        return dict(csrf_token=generate_csrf)
+    from app.routes.main import bp as main_bp
+    app.register_blueprint(main_bp)
 
     @app.after_request
     def add_cache_headers(response):
-        """
-        TƯ DUY: Tối ưu Cache cho trình duyệt.
-        - Static files: Cache dài hạn (1 năm).
-        - API và trang chủ: Không cache để đảm bảo dữ liệu realtime.
-        """
-        if request.path.startswith('/static/'):
-            if '/css/style.css' in request.path or '/js/main.js' in request.path:
-                response.headers['Cache-Control'] = 'no-cache, must-revalidate'
-            else:
-                response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
-        elif request.path.startswith('/api/') or request.path == '/':
-            response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        # File trong /static đều do Vite build, tên có hash nên cache dài hạn được.
+        if request.path.startswith('/static/') and response.status_code == 200:
+            response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+        elif not request.path.startswith('/static/'):
+            response.headers['Cache-Control'] = 'no-store'
         return response
 
     # ==================== CẤU HÌNH APSCHEDULER ====================
@@ -214,8 +221,4 @@ from app.models import User
 
 @login_manager.user_loader
 def load_user(user_id):
-    try:
-        uid = int(user_id)
-    except (TypeError, ValueError):
-        return None
-    return db.session.get(User, uid)
+    return User.from_session_id(str(user_id))
