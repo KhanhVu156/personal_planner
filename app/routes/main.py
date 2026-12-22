@@ -5,6 +5,7 @@ from html import escape
 from flask import Blueprint, abort, current_app, jsonify, send_from_directory
 
 from app import send_email
+from app.i18n import t
 from app.utils import client_ip, json_body, rate_limit
 
 bp = Blueprint('main', __name__)
@@ -32,17 +33,17 @@ def contact():
     data = json_body()
     limits = {'name': 100, 'email': 120, 'message': 5000}
     values = {k: str(data.get(k) or '').strip() for k in limits}
-    errors = {k: 'Vui lòng nhập trường này.' if not v else f'Tối đa {limits[k]} ký tự.'
+    errors = {k: t('Vui lòng nhập trường này.') if not v else t('Tối đa {limit} ký tự.', limit=limits[k])
               for k, v in values.items() if not v or len(v) > limits[k]}
     if errors:
-        return jsonify(error='Vui lòng kiểm tra lại thông tin.', errors=errors), 400
+        return jsonify(error=t('Vui lòng kiểm tra lại thông tin.'), errors=errors), 400
     if not current_app.config.get('BREVO_API_KEY'):
-        return jsonify(error='Chức năng gửi mail chưa được cấu hình. Vui lòng liên hệ qua email hoặc hotline.'), 503
+        return jsonify(error=t('Chức năng gửi mail chưa được cấu hình. Vui lòng liên hệ qua email hoặc hotline.')), 503
 
     rate_limit('contact', client_ip(), 5, 60)
     app = current_app._get_current_object()
     threading.Thread(target=send_contact_email_async, args=(app, *values.values())).start()
-    return jsonify(message='Đã tiếp nhận tin nhắn. Tôi sẽ phản hồi sớm nhất có thể!')
+    return jsonify(message=t('Đã tiếp nhận tin nhắn. Tôi sẽ phản hồi sớm nhất có thể!'))
 
 
 @bp.route('/', defaults={'path': ''})

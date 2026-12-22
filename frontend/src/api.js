@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { t } from './i18n'
 
 let csrfToken = ''
 
@@ -25,13 +26,13 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     })
   } catch (err) {
     if (err.name === 'AbortError') throw err
-    throw new ApiError('Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.', 0)
+    throw new ApiError(t('Không kết nối được máy chủ. Vui lòng kiểm tra mạng và thử lại.'), 0)
   }
   const data = await res.json().catch(() => null)
   if (res.ok && data) return data
   // Phiên hết hạn giữa chừng: báo cho AuthProvider đưa về trang đăng nhập
   if (res.status === 401) window.dispatchEvent(new Event('session-expired'))
-  throw new ApiError(data?.error || 'Máy chủ gặp lỗi. Vui lòng thử lại sau.', res.status, data?.errors)
+  throw new ApiError(data?.error || t('Máy chủ gặp lỗi. Vui lòng thử lại sau.'), res.status, data?.errors)
 }
 
 export async function fetchMe() {

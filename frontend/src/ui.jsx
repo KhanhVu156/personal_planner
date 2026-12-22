@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { formatNumber } from './format'
+import { t } from './i18n'
 
 const ToastContext = createContext()
 export const useToast = () => useContext(ToastContext)
@@ -21,9 +22,9 @@ export function ToastProvider({ children }) {
       <div className="toast-region" role="status">
         {toast && (
           <div className="toast">
-            {toast.isError && <strong className="critical">Lỗi</strong>}
+            {toast.isError && <strong className="critical">{t('Lỗi')}</strong>}
             <span>{toast.message}</span>
-            <button className="text-button" onClick={() => setToast(null)}>Đóng</button>
+            <button className="text-button" onClick={() => setToast(null)}>{t('Đóng')}</button>
           </div>
         )}
       </div>
@@ -49,7 +50,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onClos
         <h2>{title}</h2>
         <p>{children}</p>
         <div className="actions">
-          <button className="button" onClick={() => ref.current.close()}>Hủy</button>
+          <button className="button" onClick={() => ref.current.close()}>{t('Hủy')}</button>
           <button className="button primary" onClick={confirm} disabled={busy}>{confirmLabel}</button>
         </div>
       </div>
@@ -68,11 +69,73 @@ export function Field({ label, hint, error, children }) {
   )
 }
 
-export function Select({ options, ...props }) {
+/** Dropdown cho form: nhận {giá trị: nhãn} và gọi onChange giống <input> để dùng được với bind() của useForm. */
+export function Select({ options, onChange, ...props }) {
+  return <Dropdown {...props} options={Object.entries(options)} onChange={(value) => onChange({ target: { value } })} />
+}
+
+/** Danh sách thả xuống tự vẽ. Focus luôn ở nút; mục đang trỏ tới được báo qua aria-activedescendant. */
+export function Dropdown({ label, value, options, onChange, ...props }) {
+  const listId = useId()
+  const [active, setActive] = useState(null) // vị trí đang trỏ tới, null = đang đóng
+  const open = active !== null
+  const selected = options.findIndex(([v]) => v === value)
+  const start = Math.max(selected, 0) // giá trị lạ (vd. sửa tay trên URL) thì trỏ vào mục đầu
+  const last = options.length - 1
+
+  useEffect(() => {
+    if (active !== null) document.getElementById(`${listId}-${active}`).scrollIntoView({ block: 'nearest' })
+  }, [active, listId])
+
+  function choose(index) {
+    setActive(null)
+    if (index !== selected) onChange(options[index][0])
+  }
+
+  function onKeyDown(e) {
+    const { key } = e
+    if (key === 'Enter' || key === ' ') open ? choose(active) : setActive(start)
+    else if (key === 'ArrowDown') setActive(open ? Math.min(active + 1, last) : start)
+    else if (key === 'ArrowUp') setActive(open ? Math.max(active - 1, 0) : start)
+    else if (key === 'Home') setActive(0)
+    else if (key === 'End') setActive(last)
+    else if (key === 'Escape' && open) setActive(null)
+    else if (key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Gõ chữ cái đầu để nhảy tới mục kế tiếp bắt đầu bằng chữ đó
+      const from = open ? active + 1 : start
+      const order = options.map((_, i) => (from + i) % options.length)
+      const match = order.find((i) => options[i][1].toLowerCase().startsWith(key.toLowerCase()))
+      if (match !== undefined) setActive(match)
+    } else return
+    e.preventDefault()
+  }
+
   return (
-    <select {...props}>
-      {Object.entries(options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select>
+    <div className="dropdown">
+      <button
+        {...props} type="button" className="dropdown-button" role="combobox" aria-haspopup="listbox"
+        aria-label={label} aria-expanded={open} aria-controls={`${listId}-list`}
+        aria-activedescendant={open ? `${listId}-${active}` : undefined}
+        onClick={(e) => {
+          e.currentTarget.focus() // Safari không tự focus nút khi bấm chuột, mà đóng danh sách lại dựa vào blur
+          setActive(open ? null : start)
+        }}
+        onKeyDown={onKeyDown} onBlur={() => setActive(null)}
+      >
+        <span>{options[selected]?.[1]}</span>
+        <svg width="12" height="8" viewBox="0 0 12 8" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m1 1.5 5 5 5-5" /></svg>
+      </button>
+      <ul id={`${listId}-list`} role="listbox" aria-label={label} aria-labelledby={label ? undefined : props.id} hidden={!open} onMouseDown={(e) => e.preventDefault()}>
+        {options.map(([v, text], i) => (
+          <li
+            key={v} id={`${listId}-${i}`} role="option" aria-selected={i === selected}
+            className={i === active ? 'active' : undefined} onMouseMove={() => i !== active && setActive(i)} onClick={() => choose(i)}
+          >
+            {text}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -119,10 +182,10 @@ export function Loadable({ state, children }) {
     return (
       <div className="empty" role="alert">
         <p>{state.error.message}</p>
-        <button className="button" onClick={state.reload}>Thử lại</button>
+        <button className="button" onClick={state.reload}>{t('Thử lại')}</button>
       </div>
     )
   }
-  if (!state.data) return <p className="empty muted" role="status">Đang tải...</p>
+  if (!state.data) return <p className="empty muted" role="status">{t('Đang tải...')}</p>
   return <div className={state.loading ? 'refreshing' : undefined}>{children(state.data)}</div>
 }

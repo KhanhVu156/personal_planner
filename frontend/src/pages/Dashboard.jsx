@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, useApi } from '../api'
 import { BudgetChart, SpendingChart } from '../charts'
-import { deadlineText, formatDate, formatMoney, WALLET_TYPES } from '../format'
-import { ConfirmDialog, Empty, Loadable, PageHeader, useToast } from '../ui'
+import { deadlineText, formatDate, formatMoney, formatPeriod, MONTHS, WALLET_TYPES } from '../format'
+import { t } from '../i18n'
+import { ConfirmDialog, Dropdown, Empty, Loadable, PageHeader, useToast } from '../ui'
 import FinancialPlan from './FinancialPlan'
 import { PriorityTag } from './Tasks'
 
@@ -19,17 +20,17 @@ export default function Dashboard() {
       <Loadable state={state}>
         {(data) => (
           <>
-            <PageHeader title={`Tổng quan tháng ${data.month}/${data.year}`}>
+            <PageHeader title={t('Tổng quan tháng {period}', { period: formatPeriod(data.month, data.year) })}>
               <MonthPicker month={data.month} year={data.year} onChange={show} />
             </PageHeader>
             <Summary data={data} />
             <section className="grid-2">
               <div className="card">
-                <h2>Chi tiêu so với ngân sách</h2>
+                <h2>{t('Chi tiêu so với ngân sách')}</h2>
                 <BudgetChart budgets={data.budgets} spent={data.cat_expenses} month={data.month} year={data.year} />
               </div>
               <div className="card chart-card">
-                <h2>Chi tiêu mỗi ngày</h2>
+                <h2>{t('Chi tiêu mỗi ngày')}</h2>
                 <SpendingChart history={data.history} forecast={data.forecast} />
               </div>
             </section>
@@ -45,6 +46,8 @@ export default function Dashboard() {
   )
 }
 
+const MONTH_OPTIONS = Object.entries(MONTHS).map(([value, label]) => [Number(value), label])
+
 function MonthPicker({ month, year, onChange }) {
   const shift = (by) => {
     const d = new Date(year, month - 1 + by)
@@ -54,14 +57,10 @@ function MonthPicker({ month, year, onChange }) {
   const years = [...new Set([...Array.from({ length: 11 }, (_, i) => thisYear + 1 - i), year])].sort((a, b) => b - a)
   return (
     <div className="month-picker">
-      <button className="button" onClick={() => shift(-1)} disabled={year <= 2000 && month === 1}>Trước</button>
-      <select aria-label="Tháng" value={month} onChange={(e) => onChange(e.target.value, year)}>
-        {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>Tháng {i + 1}</option>)}
-      </select>
-      <select aria-label="Năm" value={year} onChange={(e) => onChange(month, e.target.value)}>
-        {years.map((y) => <option key={y}>{y}</option>)}
-      </select>
-      <button className="button" onClick={() => shift(1)} disabled={year >= 2100 && month === 12}>Sau</button>
+      <button className="button" onClick={() => shift(-1)} disabled={year <= 2000 && month === 1}>{t('Trước')}</button>
+      <Dropdown label={t('Tháng')} value={month} options={MONTH_OPTIONS} onChange={(m) => onChange(m, year)} />
+      <Dropdown label={t('Năm')} value={year} options={years.map((y) => [y, String(y)])} onChange={(y) => onChange(month, y)} />
+      <button className="button" onClick={() => shift(1)} disabled={year >= 2100 && month === 12}>{t('Sau')}</button>
     </div>
   )
 }
@@ -71,17 +70,17 @@ function Summary({ data }) {
   return (
     <section className="summary">
       <div className="card tint">
-        <h2>Tổng tài sản</h2>
+        <h2>{t('Tổng tài sản')}</h2>
         <p className="hero-number">{formatMoney(data.total_assets)}</p>
-        <p className="muted">Số dư của các ví đang hoạt động, tính đến hiện tại</p>
+        <p className="muted">{t('Số dư của các ví đang hoạt động, tính đến hiện tại')}</p>
       </div>
       <dl className="card stats">
-        <div><dt>Thu nhập</dt><dd>{formatMoney(data.income)}</dd></div>
-        <div><dt>Chi tiêu</dt><dd>{formatMoney(data.expenses)}</dd></div>
-        <div><dt>Còn lại trong tháng</dt><dd>{formatMoney(data.income - data.expenses)}</dd></div>
-        <div><dt>Chi trung bình mỗi ngày</dt><dd>{formatMoney(daily_avg)}</dd></div>
-        {data.is_current && <div><dt>Ước tính chi cả tháng</dt><dd>{formatMoney(projected)}</dd></div>}
-        <div><dt>Thu trừ chi từ trước đến nay</dt><dd>{formatMoney(data.balance)}</dd></div>
+        <div><dt>{t('Thu nhập')}</dt><dd>{formatMoney(data.income)}</dd></div>
+        <div><dt>{t('Chi tiêu#tổng')}</dt><dd>{formatMoney(data.expenses)}</dd></div>
+        <div><dt>{t('Còn lại trong tháng')}</dt><dd>{formatMoney(data.income - data.expenses)}</dd></div>
+        <div><dt>{t('Chi trung bình mỗi ngày')}</dt><dd>{formatMoney(daily_avg)}</dd></div>
+        {data.is_current && <div><dt>{t('Ước tính chi cả tháng')}</dt><dd>{formatMoney(projected)}</dd></div>}
+        <div><dt>{t('Thu trừ chi từ trước đến nay')}</dt><dd>{formatMoney(data.balance)}</dd></div>
       </dl>
       {data.insights.length > 0 && <ul className="insights">{data.insights.map((text) => <li key={text}>{text}</li>)}</ul>}
     </section>
@@ -91,9 +90,9 @@ function Summary({ data }) {
 function Wallets({ wallets, unassigned, onAssigned }) {
   return (
     <div className="card">
-      <div className="card-head"><h2>Ví</h2><Link to="/wallets">Quản lý ví</Link></div>
+      <div className="card-head"><h2>{t('Ví#danh sách')}</h2><Link to="/wallets">{t('Quản lý ví')}</Link></div>
       {wallets.length === 0 ? (
-        <Empty to="/wallets/add" action="Thêm ví">Thêm ví để theo dõi số dư từng nguồn tiền.</Empty>
+        <Empty to="/wallets/add" action={t('Thêm ví')}>{t('Thêm ví để theo dõi số dư từng nguồn tiền.')}</Empty>
       ) : (
         <ul className="rows">
           {wallets.map((w) => (
@@ -126,18 +125,18 @@ function Unassigned({ count, net, wallets, onAssigned }) {
 
   return (
     <div className="unassigned">
-      <p>{count} giao dịch chưa có ví (thu trừ chi: {formatMoney(net)}) nên chưa tính vào tổng tài sản.</p>
+      <p>{t('{count} giao dịch chưa có ví (thu trừ chi: {net}) nên chưa tính vào tổng tài sản.', { count, net: formatMoney(net) })}</p>
       {wallet && (
         <div className="actions">
-          <select aria-label="Ví nhận các giao dịch này" value={walletId} onChange={(e) => setWalletId(Number(e.target.value))}>
-            {wallets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-          <button className="button" onClick={() => setConfirming(true)}>Gán vào ví</button>
+          <Dropdown label={t('Ví nhận các giao dịch này')} value={walletId} options={wallets.map((w) => [w.id, w.name])} onChange={setWalletId} />
+          <button className="button" onClick={() => setConfirming(true)}>{t('Gán vào ví')}</button>
         </div>
       )}
       {confirming && (
-        <ConfirmDialog title={`Gán ${count} giao dịch vào ví “${wallet.name}”?`} confirmLabel="Gán vào ví" onConfirm={assign} onClose={() => setConfirming(false)}>
-          Số dư ví sẽ đổi từ {formatMoney(wallet.balance)} thành {formatMoney(wallet.balance + net)}. Nếu số dư ban đầu của ví đã gồm các khoản này thì chúng sẽ bị tính hai lần. Muốn bỏ gán phải sửa từng giao dịch.
+        <ConfirmDialog title={t('Gán {count} giao dịch vào ví “{name}”?', { count, name: wallet.name })} confirmLabel={t('Gán vào ví')} onConfirm={assign} onClose={() => setConfirming(false)}>
+          {t('Số dư ví sẽ đổi từ {before} thành {after}. Nếu số dư ban đầu của ví đã gồm các khoản này thì chúng sẽ bị tính hai lần. Muốn bỏ gán phải sửa từng giao dịch.', {
+            before: formatMoney(wallet.balance), after: formatMoney(wallet.balance + net),
+          })}
         </ConfirmDialog>
       )}
     </div>
@@ -147,18 +146,18 @@ function Unassigned({ count, net, wallets, onAssigned }) {
 function Tasks({ tasks }) {
   return (
     <div className="card">
-      <div className="card-head"><h2>Công việc sắp tới</h2><Link to="/tasks">Xem tất cả</Link></div>
+      <div className="card-head"><h2>{t('Công việc sắp tới')}</h2><Link to="/tasks">{t('Xem tất cả')}</Link></div>
       {tasks.length === 0 ? (
-        <Empty to="/tasks/add" action="Thêm công việc">Không có công việc nào đang chờ.</Empty>
+        <Empty to="/tasks/add" action={t('Thêm công việc')}>{t('Không có công việc nào đang chờ.')}</Empty>
       ) : (
         <ul className="rows">
-          {tasks.map((t) => (
-            <li key={t.id}>
+          {tasks.map((task) => (
+            <li key={task.id}>
               <div>
-                <p>{t.title}</p>
-                <p className="muted">{formatDate(t.deadline)}, {deadlineText(t.deadline).toLowerCase()}, xong {t.progress}%</p>
+                <p>{task.title}</p>
+                <p className="muted">{t('{date}, {left}, xong {progress}%', { date: formatDate(task.deadline), left: deadlineText(task.deadline).toLowerCase(), progress: task.progress })}</p>
               </div>
-              <PriorityTag task={t} />
+              <PriorityTag task={task} />
             </li>
           ))}
         </ul>

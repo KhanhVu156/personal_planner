@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, Route, Routes, useLocation } from 'react-router'
 import { GuestRoute, PrivateRoute, useAuth, useLeaveSession } from './auth'
+import { isEnglish, t, toggleLanguage } from './i18n'
 import { ChangePassword, ForgotPassword, Login, Profile, Register, ResetPassword } from './pages/Account'
 import { BudgetForm, BudgetList } from './pages/Budgets'
 import { Contact, Guide, Landing, NotFound, Privacy } from './pages/Public'
@@ -11,12 +12,12 @@ import { WalletForm, WalletList } from './pages/Wallets'
 const Dashboard = lazy(() => import('./pages/Dashboard')) // tách riêng vì kéo theo thư viện biểu đồ
 
 const NAV = [
-  ['/dashboard', 'Tổng quan'],
-  ['/transactions', 'Giao dịch'],
-  ['/wallets', 'Ví tiền'],
-  ['/budgets', 'Ngân sách'],
-  ['/tasks', 'Công việc'],
-  ['/profile', 'Cá nhân'],
+  ['/dashboard', t('Tổng quan')],
+  ['/transactions', t('Giao dịch')],
+  ['/wallets', t('Ví tiền')],
+  ['/budgets', t('Ngân sách')],
+  ['/tasks', t('Công việc')],
+  ['/profile', t('Cá nhân')],
 ]
 
 function ThemeToggle() {
@@ -27,7 +28,7 @@ function ThemeToggle() {
     localStorage.setItem('darkMode', next === 'dark' ? 'enabled' : 'disabled')
     setTheme(next)
   }
-  return <button className="nav-link" onClick={toggle}>{next === 'dark' ? 'Nền tối' : 'Nền sáng'}</button>
+  return <button className="nav-link" onClick={toggle}>{next === 'dark' ? t('Nền tối') : t('Nền sáng')}</button>
 }
 
 function Layout() {
@@ -43,22 +44,23 @@ function Layout() {
 
   return (
     <>
-      <nav className="nav" aria-label="Điều hướng chính">
+      <nav className="nav" aria-label={t('Điều hướng chính')}>
         <div className="nav-inner">
           <Link className="wordmark" to={user ? '/dashboard' : '/'}>Planner</Link>
           <button className="nav-link nav-toggle" aria-expanded={open} aria-controls="nav-links" onClick={() => setOpen(!open)}>
-            {open ? 'Đóng' : 'Menu'}
+            {open ? t('Đóng') : 'Menu'}
           </button>
           <div id="nav-links" className={open ? 'nav-links open' : 'nav-links'}>
             {user && NAV.map(([to, label]) => <NavLink key={to} className="nav-link" to={to}>{label}</NavLink>)}
             <span className="nav-spacer" />
+            <button className="nav-link" lang={isEnglish ? 'vi' : 'en'} onClick={toggleLanguage}>{isEnglish ? 'Tiếng Việt' : 'English'}</button>
             <ThemeToggle />
             {user ? (
-              <button className="nav-link" onClick={() => leave(user.is_demo ? '/' : '/login')}>Đăng xuất</button>
+              <button className="nav-link" onClick={() => leave(user.is_demo ? '/' : '/login')}>{t('Đăng xuất')}</button>
             ) : (
               <>
-                <NavLink className="nav-link" to="/login">Đăng nhập</NavLink>
-                <Link className="button primary" to="/register">Đăng ký</Link>
+                <NavLink className="nav-link" to="/login">{t('Đăng nhập')}</NavLink>
+                <Link className="button primary" to="/register">{t('Đăng ký')}</Link>
               </>
             )}
           </div>
@@ -66,20 +68,20 @@ function Layout() {
       </nav>
       {user?.is_demo && (
         <div className="demo-banner">
-          <span>Bạn đang dùng thử với dữ liệu mẫu riêng. Tài khoản này tự xóa sau 24 giờ.</span>
-          <button className="text-button" onClick={() => leave('/register')}>Tạo tài khoản riêng</button>
+          <span>{t('Bạn đang dùng thử với dữ liệu mẫu riêng. Tài khoản này tự xóa sau 24 giờ.')}</span>
+          <button className="text-button" onClick={() => leave('/register')}>{t('Tạo tài khoản riêng')}</button>
         </div>
       )}
       <main>
-        <Suspense fallback={<p className="empty muted" role="status">Đang tải...</p>}>
+        <Suspense fallback={<p className="empty muted" role="status">{t('Đang tải...')}</p>}>
           <Outlet />
         </Suspense>
       </main>
       <footer>
         <span>Personal Planner</span>
-        <Link to="/guide">Hướng dẫn sử dụng</Link>
-        <Link to="/privacy">Chính sách dữ liệu</Link>
-        <Link to="/contact">Liên hệ hỗ trợ</Link>
+        <Link to="/guide">{t('Hướng dẫn sử dụng')}</Link>
+        <Link to="/privacy">{t('Chính sách dữ liệu')}</Link>
+        <Link to="/contact">{t('Liên hệ hỗ trợ')}</Link>
       </footer>
     </>
   )

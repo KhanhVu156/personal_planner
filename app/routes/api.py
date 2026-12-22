@@ -8,6 +8,7 @@ from flask_login import current_user, login_required
 from sqlalchemy import func
 
 from app import db
+from app.i18n import is_english, t
 from app.models import Budget, Task, Transaction
 from app.routes.tasks import task_json
 from app.routes.wallet import wallets_with_balance
@@ -22,7 +23,8 @@ SHOWN_DAYS = 14
 
 
 def format_vnd(amount):
-    return f'{amount:,.0f}'.replace(',', '.') + ' đ'
+    text = f'{amount:,.0f}'
+    return f'{text} ₫' if is_english() else text.replace(',', '.') + ' đ'
 
 
 def sum_by(column, user_id, *filters):
@@ -66,7 +68,7 @@ def get_dashboard_stats():
         shown = date.fromisoformat(iso_date(latest)) if latest else today
         month, year = shown.month, shown.year
     if not (1 <= month <= 12 and 2000 <= year <= 2100):
-        return jsonify(error='Tháng hoặc năm không hợp lệ.'), 400
+        return jsonify(error=t('Tháng hoặc năm không hợp lệ.')), 400
 
     days_in_month = calendar.monthrange(year, month)[1]
     start, end = date(year, month, 1), date(year, month, days_in_month)
@@ -83,8 +85,9 @@ def get_dashboard_stats():
     insights = []
     if spent:
         top = max(spent, key=spent.get)
-        insights.append(f'{CATEGORY_MAP.get(top, top)} là khoản chi lớn nhất: {format_vnd(spent[top])}, '
-                        f'chiếm {spent[top] / expenses * 100:.0f}% tổng chi.')
+        insights.append(t('{category} là khoản chi lớn nhất: {amount}, chiếm {percent}% tổng chi.',
+                          category=t(CATEGORY_MAP.get(top, top)), amount=format_vnd(spent[top]),
+                          percent=round(spent[top] / expenses * 100)))
     # Tháng hiện tại chưa kết thúc nên chỉ so với cùng số ngày của tháng trước
     prev_end = start - timedelta(days=1)
     prev_start = prev_end.replace(day=1)
@@ -93,11 +96,14 @@ def get_dashboard_stats():
     previous = sum_by(Transaction.type, user_id, *between(prev_start, prev_end)).get('expense', 0.0)
     change = (expenses - previous) / previous * 100 if previous else None
     if change is not None and round(change):
-        insights.append(f'Chi tiêu {"tăng" if change > 0 else "giảm"} {abs(change):.0f}% so với '
-                        f'{"cùng kỳ " if is_current else ""}tháng trước.')
-    over = [CATEGORY_MAP.get(c, c) for c, limit in budgets.items() if spent.get(c, 0) > limit]
+        if is_current:
+            text = 'Chi tiêu tăng {percent}% so với cùng kỳ tháng trước.' if change > 0 else 'Chi tiêu giảm {percent}% so với cùng kỳ tháng trước.'
+        else:
+            text = 'Chi tiêu tăng {percent}% so với tháng trước.' if change > 0 else 'Chi tiêu giảm {percent}% so với tháng trước.'
+        insights.append(t(text, percent=round(abs(change))))
+    over = [t(CATEGORY_MAP.get(c, c)) for c, limit in budgets.items() if spent.get(c, 0) > limit]
     if over:
-        insights.append(f'Vượt ngân sách: {", ".join(over)}.')
+        insights.append(t('Vượt ngân sách: {categories}.', categories=', '.join(over)))
 
     history_start = base - timedelta(days=HISTORY_DAYS - 1)
     daily = defaultdict(float)
@@ -144,7 +150,7 @@ def financial_plan():
     except (TypeError, ValueError):
         income = 0
     if not 0 < income <= 1_000_000_000_000:  # điều kiện này cũng loại NaN
-        return jsonify(error='Thu nhập không hợp lệ (phải lớn hơn 0).'), 400
+        return jsonify(error=t('Thu nhập không hợp lệ (phải lớn hơn 0).')), 400
     savings = data.get('category_savings')
     planner = FinancialPlanner(current_user.id, db.session)
     return jsonify(planner.suggest_budgets(

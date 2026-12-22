@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { api, useApi } from '../api'
 import { useForm } from '../form'
 import { deadlineText, formatDate, priority, STATUSES } from '../format'
+import { t } from '../i18n'
 import { ConfirmDialog, Empty, Field, Loadable, PageHeader, Select, useToast } from '../ui'
 
 export function PriorityTag({ task }) {
@@ -26,17 +27,17 @@ export function TaskList() {
 
   return (
     <>
-      <PageHeader title="Công việc">
-        <Link className="button primary" to="/tasks/add">Thêm công việc</Link>
+      <PageHeader title={t('Công việc')}>
+        <Link className="button primary" to="/tasks/add">{t('Thêm công việc')}</Link>
       </PageHeader>
       <Loadable state={state}>
         {({ items }) => items.length === 0 ? (
-          <Empty to="/tasks/add" action="Tạo công việc đầu tiên">Chưa có công việc nào.</Empty>
+          <Empty to="/tasks/add" action={t('Tạo công việc đầu tiên')}>{t('Chưa có công việc nào.')}</Empty>
         ) : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Bảng công việc">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('Bảng công việc')}>
             <table className="cards">
               <thead>
-                <tr><th>Công việc</th><th>Ưu tiên</th><th>Hạn chót</th><th>Trạng thái</th><th>Tiến độ</th><th><span className="sr-only">Thao tác</span></th></tr>
+                <tr><th>{t('Công việc#cột')}</th><th>{t('Ưu tiên')}</th><th>{t('Hạn chót')}</th><th>{t('Trạng thái')}</th><th>{t('Tiến độ')}</th><th><span className="sr-only">{t('Thao tác')}</span></th></tr>
               </thead>
               <tbody>{items.map((task) => <TaskRow key={task.id} task={task} onDelete={setDeleting} />)}</tbody>
             </table>
@@ -44,8 +45,8 @@ export function TaskList() {
         )}
       </Loadable>
       {deleting && (
-        <ConfirmDialog title="Xóa công việc?" confirmLabel="Xóa công việc" onConfirm={remove} onClose={() => setDeleting(null)}>
-          “{deleting.title}”. Không thể hoàn tác.
+        <ConfirmDialog title={t('Xóa công việc?')} confirmLabel={t('Xóa công việc')} onConfirm={remove} onClose={() => setDeleting(null)}>
+          {t('“{name}”. Không thể hoàn tác.', { name: deleting.title })}
         </ConfirmDialog>
       )}
     </>
@@ -90,13 +91,13 @@ function TaskRow({ task: initial, onDelete }) {
       <td className="nowrap">{STATUSES[task.status]}</td>
       <td>
         <div className="progress-cell">
-          <input type="range" min="0" max="100" value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label={`Tiến độ ${task.title}`} />
+          <input type="range" min="0" max="100" value={progress} onChange={(e) => setProgress(Number(e.target.value))} aria-label={t('Tiến độ {name}', { name: task.title })} />
           <span>{progress}%</span>
         </div>
       </td>
       <td className="row-actions">
-        <Link to={`/tasks/edit/${task.id}`} aria-label={`Sửa ${task.title}`}>Sửa</Link>
-        <button className="text-button" onClick={() => onDelete(task)} aria-label={`Xóa ${task.title}`}>Xóa</button>
+        <Link to={`/tasks/edit/${task.id}`} aria-label={t('Sửa {name}', { name: task.title })}>{t('Sửa')}</Link>
+        <button className="text-button" onClick={() => onDelete(task)} aria-label={t('Xóa {name}', { name: task.title })}>{t('Xóa')}</button>
       </td>
     </tr>
   )
@@ -106,7 +107,7 @@ export function TaskForm() {
   const { id } = useParams()
   return (
     <div className="narrow">
-      <PageHeader title={id ? 'Sửa công việc' : 'Thêm công việc'} />
+      <PageHeader title={id ? t('Sửa công việc') : t('Thêm công việc')} />
       {id ? <EditTask id={id} /> : <TaskFields />}
     </div>
   )
@@ -146,22 +147,22 @@ function TaskFields({ task }) {
 
   return (
     <form className="card" onSubmit={form.onSubmit} noValidate>
-      <Field label="Tiêu đề" error={errors.title}>{(p) => <input {...p} {...bind('title')} maxLength={100} />}</Field>
-      <Field label="Mô tả" error={errors.description}>{(p) => <textarea {...p} rows="3" {...bind('description')} />}</Field>
+      <Field label={t('Tiêu đề')} error={errors.title}>{(p) => <input {...p} {...bind('title')} maxLength={100} />}</Field>
+      <Field label={t('Mô tả')} error={errors.description}>{(p) => <textarea {...p} rows="3" {...bind('description')} />}</Field>
       <div className="grid-2">
-        <Field label="Hạn chót" error={errors.deadline}>{(p) => <input {...p} type="date" {...bind('deadline')} />}</Field>
-        <Field label="Trạng thái" error={errors.status}>{(p) => <Select {...p} {...bind('status')} onChange={changeStatus} options={STATUSES} />}</Field>
+        <Field label={t('Hạn chót')} error={errors.deadline}>{(p) => <input {...p} type="date" {...bind('deadline')} />}</Field>
+        <Field label={t('Trạng thái')} error={errors.status}>{(p) => <Select {...p} {...bind('status')} onChange={changeStatus} options={STATUSES} />}</Field>
       </div>
-      <Field label={`Tiến độ: ${values.progress}%`} error={errors.progress}>
+      <Field label={t('Tiến độ: {progress}%', { progress: values.progress })} error={errors.progress}>
         {(p) => <input {...p} type="range" min="0" max="100" {...bind('progress')} onChange={changeProgress} />}
       </Field>
       <label className="check">
         <input type="checkbox" checked={!!values.milestone} onChange={(e) => form.set('milestone', Number(e.target.checked))} />
-        <span>Quan trọng <span className="muted">(đóng góp trực tiếp vào mục tiêu lớn của bạn)</span></span>
+        <span>{t('Quan trọng')} <span className="muted">{t('(đóng góp trực tiếp vào mục tiêu lớn của bạn)')}</span></span>
       </label>
       <div className="actions">
-        <Link className="button" to="/tasks">Hủy</Link>
-        <button className="button primary" disabled={form.busy}>{form.busy ? 'Đang lưu...' : 'Lưu công việc'}</button>
+        <Link className="button" to="/tasks">{t('Hủy')}</Link>
+        <button className="button primary" disabled={form.busy}>{form.busy ? t('Đang lưu...') : t('Lưu công việc')}</button>
       </div>
     </form>
   )

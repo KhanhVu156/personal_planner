@@ -4,6 +4,7 @@ from sqlalchemy import func
 
 from app import db
 from app.forms import WalletForm
+from app.i18n import t
 from app.models import Transaction, Wallet
 from app.utils import form_errors, json_form, own_or_404
 
@@ -53,14 +54,14 @@ def save_wallet(id=None):
     # Tính cả ví đã ẩn vì DB có ràng buộc unique (user_id, name)
     duplicate = Wallet.query.filter(Wallet.user_id == current_user.id, Wallet.name == name, Wallet.id != id).first()
     if duplicate:
-        hint = '' if duplicate.is_active else ' (đang nằm trong Ví đã ẩn)'
-        return jsonify(error='Vui lòng kiểm tra lại thông tin.', errors={'name': f'Tên ví này đã tồn tại{hint}.'}), 400
+        taken = t('Tên ví này đã tồn tại.' if duplicate.is_active else 'Tên ví này đã tồn tại (đang nằm trong Ví đã ẩn).')
+        return jsonify(error=t('Vui lòng kiểm tra lại thông tin.'), errors={'name': taken}), 400
     wallet.name = name
     wallet.wallet_type = form.wallet_type.data
     wallet.initial_balance = form.initial_balance.data or 0
     db.session.add(wallet)
     db.session.commit()
-    return jsonify(message='Đã cập nhật thông tin ví.' if id else 'Đã thêm ví mới.')
+    return jsonify(message=t('Đã cập nhật thông tin ví.' if id else 'Đã thêm ví mới.'))
 
 
 @bp.route('/<int:id>/<any(hide, restore):action>', methods=['POST'])
@@ -69,8 +70,8 @@ def toggle_wallet(id, action):
     wallet = own_or_404(Wallet, id)
     wallet.is_active = action == 'restore'
     db.session.commit()
-    verb = 'khôi phục' if wallet.is_active else 'ẩn'
-    return jsonify(message=f'Đã {verb} ví "{wallet.name}".')
+    text = 'Đã khôi phục ví "{name}".' if wallet.is_active else 'Đã ẩn ví "{name}".'
+    return jsonify(message=t(text, name=wallet.name))
 
 
 @bp.route('/<int:id>', methods=['DELETE'])
@@ -81,4 +82,4 @@ def delete_wallet_permanent(id):
     count = Transaction.query.filter_by(wallet_id=id, user_id=current_user.id).delete()
     db.session.delete(wallet)
     db.session.commit()
-    return jsonify(message=f'Đã xóa vĩnh viễn ví "{wallet.name}" và {count} giao dịch.')
+    return jsonify(message=t('Đã xóa vĩnh viễn ví "{name}" và {count} giao dịch.', name=wallet.name, count=count))

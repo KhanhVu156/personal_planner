@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useForm } from '../form'
-import { EXPENSE_CATEGORIES, formatMoney } from '../format'
+import { EXPENSE_CATEGORIES, formatMoney, LOCALE } from '../format'
+import { t } from '../i18n'
 import { Field, MoneyInput, Select } from '../ui'
 
-const REGIONS = { vn: 'Việt Nam (lạm phát nội địa)', global: 'Quốc tế (Global CPI)' }
+const REGIONS = { vn: t('Việt Nam (lạm phát nội địa)'), global: t('Quốc tế (Global CPI)') }
 
 export default function FinancialPlan() {
   const [plan, setPlan] = useState(null)
@@ -21,16 +22,16 @@ export default function FinancialPlan() {
 
   return (
     <section className="card">
-      <h2>Lập kế hoạch chi tiêu</h2>
-      <p className="muted">Gợi ý phân bổ thu nhập dựa trên lịch sử chi tiêu của bạn, có tính trượt giá.</p>
+      <h2>{t('Lập kế hoạch chi tiêu')}</h2>
+      <p className="muted">{t('Gợi ý phân bổ thu nhập dựa trên lịch sử chi tiêu của bạn, có tính trượt giá.')}</p>
       <div className="grid-2 plan">
         <form onSubmit={form.onSubmit} noValidate>
-          <Field label="Thu nhập hàng tháng">
+          <Field label={t('Thu nhập hàng tháng')}>
             {(p) => <MoneyInput {...p} value={form.values.income} onChange={(v) => form.set('income', v)} />}
           </Field>
-          <Field label="Khu vực kinh tế">{(p) => <Select {...p} {...form.bind('region')} options={REGIONS} />}</Field>
+          <Field label={t('Khu vực kinh tế')}>{(p) => <Select {...p} {...form.bind('region')} options={REGIONS} />}</Field>
           <fieldset>
-            <legend>Tỷ lệ muốn cắt giảm ở từng danh mục</legend>
+            <legend>{t('Tỷ lệ muốn cắt giảm ở từng danh mục')}</legend>
             <div className="savings">
               {Object.entries(EXPENSE_CATEGORIES).map(([key, label]) => (
                 <Field key={key} label={label}>
@@ -39,23 +40,23 @@ export default function FinancialPlan() {
               ))}
             </div>
           </fieldset>
-          <button className="button primary" disabled={form.busy}>{form.busy ? 'Đang tính...' : 'Lập kế hoạch'}</button>
+          <button className="button primary" disabled={form.busy}>{form.busy ? t('Đang tính...') : t('Lập kế hoạch')}</button>
         </form>
         <div aria-live="polite">
           {plan ? (
             <table>
-              <thead><tr><th>Danh mục</th><th className="num">Nên chi mỗi tháng</th></tr></thead>
+              <thead><tr><th>{t('Danh mục')}</th><th className="num">{t('Nên chi mỗi tháng')}</th></tr></thead>
               <tbody>
                 {Object.entries(plan.budgets).sort((a, b) => b[1] - a[1]).map(([c, amount]) => (
                   <tr key={c}><td>{EXPENSE_CATEGORIES[c]}</td><td className="num">{formatMoney(amount)}</td></tr>
                 ))}
               </tbody>
               <tfoot>
-                <tr><td>Để dành được</td><td className="num">{formatMoney(plan.savings)}</td></tr>
-                <tr className="muted"><td>Trượt giá áp dụng</td><td className="num">{plan.inflation_rate.toLocaleString('vi-VN')}%/năm</td></tr>
+                <tr><td>{t('Để dành được')}</td><td className="num">{formatMoney(plan.savings)}</td></tr>
+                <tr className="muted"><td>{t('Trượt giá áp dụng')}</td><td className="num">{t('{rate}%/năm', { rate: plan.inflation_rate.toLocaleString(LOCALE) })}</td></tr>
               </tfoot>
             </table>
-          ) : <p className="empty muted">Nhập thu nhập để xem gợi ý phân bổ.</p>}
+          ) : <p className="empty muted">{t('Nhập thu nhập để xem gợi ý phân bổ.')}</p>}
         </div>
       </div>
     </section>

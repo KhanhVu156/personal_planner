@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { EXPENSE_CATEGORIES, formatCompact, formatDate, formatMoney } from './format'
+import { isEnglish, t } from './i18n'
 import { Empty } from './ui'
 
 /**
@@ -12,7 +13,7 @@ export function BudgetChart({ budgets, spent, month, year }) {
     .map(([key, label]) => ({ key, label, spent: spent[key] || 0, budget: budgets[key] || 0 }))
     .filter((r) => r.spent || r.budget)
     .sort((a, b) => b.spent - a.spent)
-  if (!rows.length) return <Empty to="/transactions/add" action="Thêm giao dịch">Tháng này chưa có chi tiêu hay ngân sách.</Empty>
+  if (!rows.length) return <Empty to="/transactions/add" action={t('Thêm giao dịch')}>{t('Tháng này chưa có chi tiêu hay ngân sách.')}</Empty>
 
   const max = Math.max(...rows.flatMap((r) => [r.spent, r.budget]))
   const hasBudget = rows.some((r) => r.budget)
@@ -22,9 +23,9 @@ export function BudgetChart({ budgets, spent, month, year }) {
   return (
     <>
       <div className="legend" aria-hidden="true">
-        <span><i className="key" />Đã chi</span>
-        {hasOver && <span><i className="key over" />Đã chi, vượt mức</span>}
-        {hasBudget && <span><i className="key limit" />Hạn mức</span>}
+        <span><i className="key" />{t('Đã chi')}</span>
+        {hasOver && <span><i className="key over" />{t('Đã chi, vượt mức')}</span>}
+        {hasBudget && <span><i className="key limit" />{t('Hạn mức')}</span>}
       </div>
       <ul className="bullets">
         {rows.map((r) => {
@@ -42,11 +43,11 @@ export function BudgetChart({ budgets, spent, month, year }) {
               <div className="bullet-text muted">
                 {r.budget ? (
                   <>
-                    <span>Hạn mức {formatMoney(r.budget)}</span>
-                    <span className={over ? 'critical' : undefined}>{over ? 'Vượt' : 'Còn'} {formatMoney(Math.abs(r.budget - r.spent))}</span>
+                    <span>{t('Hạn mức {amount}', { amount: formatMoney(r.budget) })}</span>
+                    <span className={over ? 'critical' : undefined}>{t(over ? 'Vượt {amount}' : 'Còn {amount}', { amount: formatMoney(Math.abs(r.budget - r.spent)) })}</span>
                   </>
                 ) : (
-                  <Link to={`/budgets/add?month=${month}&year=${year}&category=${r.key}`}>Đặt hạn mức</Link>
+                  <Link to={`/budgets/add?month=${month}&year=${year}&category=${r.key}`}>{t('Đặt hạn mức')}</Link>
                 )}
               </div>
             </li>
@@ -57,7 +58,7 @@ export function BudgetChart({ budgets, spent, month, year }) {
   )
 }
 
-const shortDate = (iso) => `${Number(iso.slice(8))}/${Number(iso.slice(5, 7))}`
+const shortDate = (iso) => (isEnglish ? formatDate(iso).slice(0, -5) : `${Number(iso.slice(8))}/${Number(iso.slice(5, 7))}`)
 
 function SpendingTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
@@ -65,7 +66,7 @@ function SpendingTooltip({ active, payload }) {
   return (
     <div className="chart-tooltip">
       <strong>{formatMoney(amount)}</strong>
-      <span>{isForecast ? 'Dự báo' : 'Đã chi'}, {formatDate(date)}</span>
+      <span>{isForecast ? t('Dự báo') : t('Đã chi')}, {formatDate(date)}</span>
     </div>
   )
 }
@@ -77,7 +78,7 @@ export function SpendingChart({ history, forecast }) {
     ...forecast.map((d) => ({ ...d, predicted: d.amount, isForecast: true })),
   ]
   if (!data.some((d) => d.amount > 0)) {
-    return <Empty to="/transactions/add" action="Thêm giao dịch">Cần ít nhất một khoản chi trong 28 ngày gần đây để vẽ biểu đồ và dự báo.</Empty>
+    return <Empty to="/transactions/add" action={t('Thêm giao dịch')}>{t('Cần ít nhất một khoản chi trong 28 ngày gần đây để vẽ biểu đồ và dự báo.')}</Empty>
   }
   const total = forecast.reduce((sum, d) => sum + d.amount, 0)
   const bar = { stackId: 'day', maxBarSize: 24, radius: [4, 4, 0, 0], isAnimationActive: false }
@@ -85,8 +86,8 @@ export function SpendingChart({ history, forecast }) {
   return (
     <>
       <div className="legend" aria-hidden="true">
-        <span><i className="key" />Đã chi</span>
-        <span><i className="key forecast" />Dự báo 7 ngày tiếp theo</span>
+        <span><i className="key" />{t('Đã chi')}</span>
+        <span><i className="key forecast" />{t('Dự báo 7 ngày tiếp theo')}</span>
       </div>
       <div className="chart">
         <ResponsiveContainer width="100%" height="100%">
@@ -100,14 +101,14 @@ export function SpendingChart({ history, forecast }) {
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <p className="muted">Dự báo khoảng {formatMoney(total)} cho 7 ngày, tính theo mức chi trung bình của từng thứ trong 4 tuần gần nhất.</p>
+      <p className="muted">{t('Dự báo khoảng {amount} cho 7 ngày, tính theo mức chi trung bình của từng thứ trong 4 tuần gần nhất.', { amount: formatMoney(total) })}</p>
       <details>
-        <summary>Xem dạng bảng</summary>
+        <summary>{t('Xem dạng bảng')}</summary>
         <table>
-          <thead><tr><th>Ngày</th><th className="num">Số tiền</th></tr></thead>
+          <thead><tr><th>{t('Ngày')}</th><th className="num">{t('Số tiền')}</th></tr></thead>
           <tbody>
             {data.map((d) => (
-              <tr key={d.date}><td>{formatDate(d.date)}{d.isForecast && ' (dự báo)'}</td><td className="num">{formatMoney(d.amount)}</td></tr>
+              <tr key={d.date}><td>{d.isForecast ? t('{date} (dự báo)', { date: formatDate(d.date) }) : formatDate(d.date)}</td><td className="num">{formatMoney(d.amount)}</td></tr>
             ))}
           </tbody>
         </table>

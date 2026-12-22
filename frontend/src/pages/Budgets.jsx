@@ -2,10 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, useApi } from '../api'
 import { useForm } from '../form'
-import { EXPENSE_CATEGORIES, formatMoney } from '../format'
-import { ConfirmDialog, Empty, Field, Loadable, MoneyInput, PageHeader, Select, useToast } from '../ui'
-
-const MONTHS = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, `Tháng ${i + 1}`]))
+import { EXPENSE_CATEGORIES, formatMoney, formatPeriod, MONTHS } from '../format'
+import { t } from '../i18n'
+import { ConfirmDialog, Dropdown, Empty, Field, Loadable, MoneyInput, PageHeader, Select, useToast } from '../ui'
 
 export function BudgetList() {
   const [params, setParams] = useSearchParams()
@@ -31,42 +30,39 @@ export function BudgetList() {
 
   return (
     <>
-      <PageHeader title="Ngân sách">
-        <Link className="button primary" to="/budgets/add">Thiết lập ngân sách</Link>
+      <PageHeader title={t('Ngân sách')}>
+        <Link className="button primary" to="/budgets/add">{t('Thiết lập ngân sách')}</Link>
       </PageHeader>
       <div className="filters">
-        <Field label="Tháng">
+        <Field label={t('Tháng')}>
           {(p) => (
-            <select {...p} value={month} onChange={(e) => filter('month', e.target.value)}>
-              <option value="">Tất cả</option>
-              {Object.entries(MONTHS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            <Dropdown {...p} value={month} options={[['', t('Tất cả')], ...Object.entries(MONTHS)]} onChange={(value) => filter('month', value)} />
           )}
         </Field>
-        <Field label="Năm">
-          {(p) => <input {...p} type="number" min="2020" max="2100" placeholder="Tất cả" value={year} onChange={(e) => filter('year', e.target.value)} />}
+        <Field label={t('Năm')}>
+          {(p) => <input {...p} type="number" min="2020" max="2100" placeholder={t('Tất cả')} value={year} onChange={(e) => filter('year', e.target.value)} />}
         </Field>
-        {(month || year) && <button className="button" onClick={() => setParams({}, { replace: true })}>Xóa bộ lọc</button>}
+        {(month || year) && <button className="button" onClick={() => setParams({}, { replace: true })}>{t('Xóa bộ lọc')}</button>}
       </div>
       <Loadable state={state}>
         {({ items }) => items.length === 0 ? (
-          month || year ? <Empty>Không có ngân sách nào khớp bộ lọc.</Empty>
-            : <Empty to="/budgets/add" action="Thiết lập ngân sách đầu tiên">Chưa có ngân sách nào.</Empty>
+          month || year ? <Empty>{t('Không có ngân sách nào khớp bộ lọc.')}</Empty>
+            : <Empty to="/budgets/add" action={t('Thiết lập ngân sách đầu tiên')}>{t('Chưa có ngân sách nào.')}</Empty>
         ) : (
-          <div className="table-wrap" tabIndex={0} role="region" aria-label="Bảng ngân sách">
+          <div className="table-wrap" tabIndex={0} role="region" aria-label={t('Bảng ngân sách')}>
             <table className="cards">
               <thead>
-                <tr><th>Danh mục</th><th>Tháng</th><th className="num">Số tiền</th><th><span className="sr-only">Thao tác</span></th></tr>
+                <tr><th>{t('Danh mục')}</th><th>{t('Tháng')}</th><th className="num">{t('Số tiền')}</th><th><span className="sr-only">{t('Thao tác')}</span></th></tr>
               </thead>
               <tbody>
                 {items.map((b) => (
                   <tr key={b.id}>
                     <td className="main">{EXPENSE_CATEGORIES[b.category] || b.category}</td>
-                    <td data-label="Tháng ">{b.month}/{b.year}</td>
+                    <td data-label={t('Tháng ')}>{formatPeriod(b.month, b.year)}</td>
                     <td className="num lead">{formatMoney(b.amount)}</td>
                     <td className="row-actions">
-                      <Link to={`/budgets/add?month=${b.month}&year=${b.year}&category=${b.category}`}>Sửa</Link>
-                      <button className="text-button" onClick={() => setDeleting(b)}>Xóa</button>
+                      <Link to={`/budgets/add?month=${b.month}&year=${b.year}&category=${b.category}`}>{t('Sửa')}</Link>
+                      <button className="text-button" onClick={() => setDeleting(b)}>{t('Xóa')}</button>
                     </td>
                   </tr>
                 ))}
@@ -76,8 +72,10 @@ export function BudgetList() {
         )}
       </Loadable>
       {deleting && (
-        <ConfirmDialog title="Xóa ngân sách?" confirmLabel="Xóa ngân sách" onConfirm={remove} onClose={() => setDeleting(null)}>
-          Ngân sách {EXPENSE_CATEGORIES[deleting.category]} tháng {deleting.month}/{deleting.year}. Giao dịch không bị ảnh hưởng.
+        <ConfirmDialog title={t('Xóa ngân sách?')} confirmLabel={t('Xóa ngân sách')} onConfirm={remove} onClose={() => setDeleting(null)}>
+          {t('Ngân sách {category} tháng {period}. Giao dịch không bị ảnh hưởng.', {
+            category: EXPENSE_CATEGORIES[deleting.category], period: formatPeriod(deleting.month, deleting.year),
+          })}
         </ConfirmDialog>
       )}
     </>
@@ -88,7 +86,7 @@ export function BudgetForm() {
   const state = useApi('/budgets')
   return (
     <div className="narrow">
-      <PageHeader title="Thiết lập ngân sách" />
+      <PageHeader title={t('Thiết lập ngân sách')} />
       <Loadable state={state}>{({ items }) => <BudgetFields budgets={items} />}</Loadable>
     </div>
   )
@@ -114,17 +112,17 @@ function BudgetFields({ budgets }) {
   const replaced = find(values)
   return (
     <form className="card" onSubmit={form.onSubmit} noValidate>
-      <Field label="Danh mục" error={errors.category}>{(p) => <Select {...p} {...bind('category')} options={EXPENSE_CATEGORIES} />}</Field>
+      <Field label={t('Danh mục')} error={errors.category}>{(p) => <Select {...p} {...bind('category')} options={EXPENSE_CATEGORIES} />}</Field>
       <div className="grid-2">
-        <Field label="Tháng" error={errors.month}>{(p) => <Select {...p} {...bind('month')} options={MONTHS} />}</Field>
-        <Field label="Năm" error={errors.year}>{(p) => <input {...p} type="number" min="2020" max="2100" {...bind('year')} />}</Field>
+        <Field label={t('Tháng')} error={errors.month}>{(p) => <Select {...p} {...bind('month')} options={MONTHS} />}</Field>
+        <Field label={t('Năm')} error={errors.year}>{(p) => <input {...p} type="number" min="2020" max="2100" {...bind('year')} />}</Field>
       </div>
-      <Field label="Số tiền" error={errors.amount} hint={replaced && `Đang là ${formatMoney(replaced.amount)}. Lưu sẽ thay bằng số mới.`}>
+      <Field label={t('Số tiền')} error={errors.amount} hint={replaced && t('Đang là {amount}. Lưu sẽ thay bằng số mới.', { amount: formatMoney(replaced.amount) })}>
         {(p) => <MoneyInput {...p} value={values.amount} onChange={(v) => form.set('amount', v)} />}
       </Field>
       <div className="actions">
-        <Link className="button" to="/budgets">Hủy</Link>
-        <button className="button primary" disabled={form.busy}>{form.busy ? 'Đang lưu...' : 'Lưu ngân sách'}</button>
+        <Link className="button" to="/budgets">{t('Hủy')}</Link>
+        <button className="button primary" disabled={form.busy}>{form.busy ? t('Đang lưu...') : t('Lưu ngân sách')}</button>
       </div>
     </form>
   )

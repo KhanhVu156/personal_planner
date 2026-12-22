@@ -7,6 +7,8 @@ from flask import abort, current_app, jsonify, request
 from flask_login import current_user
 from werkzeug.datastructures import MultiDict
 
+from app.i18n import t
+
 
 def parse_vnd_amount(value):
     """Đọc số tiền: "10.000.000", "40,000", "50000.00" hoặc số. Trả về None nếu không hiểu được."""
@@ -33,7 +35,7 @@ def json_form(form_class, **kwargs):
 
 
 def form_errors(form):
-    return jsonify(error='Vui lòng kiểm tra lại thông tin.', errors={k: v[0] for k, v in form.errors.items()}), 400
+    return jsonify(error=t('Vui lòng kiểm tra lại thông tin.'), errors={k: t(v[0]) for k, v in form.errors.items()}), 400
 
 
 def own_or_404(model, id):
@@ -77,4 +79,4 @@ def rate_limit(action, who, limit, minutes, store=None):
         current_app.logger.error(f'[RateLimit] Không đếm được: {e}')
         return
     if count > limit:
-        abort(429, f'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau {minutes} phút.')
+        abort(429, t('Bạn thao tác quá nhiều lần. Vui lòng thử lại sau {minutes} phút.', minutes=minutes))

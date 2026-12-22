@@ -67,6 +67,7 @@ def send_email(subject, recipient, html_content, text_content=None):
 
 
 def create_app(config_class=Config):
+    from app.i18n import t
     from app.utils import client_ip, rate_limit
     global brevo_api_instance
     
@@ -145,20 +146,20 @@ def create_app(config_class=Config):
 
     @login_manager.unauthorized_handler
     def unauthorized():
-        return jsonify(error='Vui lòng đăng nhập để tiếp tục.'), 401
+        return jsonify(error=t('Vui lòng đăng nhập để tiếp tục.')), 401
 
     @app.errorhandler(HTTPException)
     def http_error(e):
         if isinstance(e, CSRFError):
-            return jsonify(error='Phiên làm việc đã hết hạn. Vui lòng tải lại trang.'), 400
-        messages = {404: 'Không tìm thấy dữ liệu.', 413: 'File quá lớn (tối đa 5 MB).'}
+            return jsonify(error=t('Phiên làm việc đã hết hạn. Vui lòng tải lại trang.')), 400
+        messages = {404: t('Không tìm thấy dữ liệu.'), 413: t('File quá lớn (tối đa 5 MB).')}
         return jsonify(error=messages.get(e.code, e.description)), e.code
 
     @app.errorhandler(Exception)
     def server_error(e):
         db.session.rollback()
         app.logger.exception('Lỗi không xử lý được: %s %s', request.method, request.path)
-        return jsonify(error='Máy chủ gặp lỗi. Vui lòng thử lại sau.'), 500
+        return jsonify(error=t('Máy chủ gặp lỗi. Vui lòng thử lại sau.')), 500
 
     # ==================== ĐĂNG KÝ BLUEPRINTS ====================
     from app.routes.auth import bp as auth_bp

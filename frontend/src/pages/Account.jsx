@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useAuth } from '../auth'
 import { useForm } from '../form'
 import { formatDate } from '../format'
+import { t } from '../i18n'
 import { Field, PageHeader, useToast } from '../ui'
 
 /** Form dạng danh sách ô nhập, dùng cho mọi trang tài khoản. fields: [tên, nhãn, type, autocomplete] */
@@ -19,7 +20,7 @@ function AccountForm({ title, intro, fields, initial = {}, submit, submitLabel, 
           </Field>
         ))}
         {extra?.(form)}
-        <button className="button primary wide" disabled={form.busy}>{form.busy ? 'Đang xử lý...' : submitLabel}</button>
+        <button className="button primary wide" disabled={form.busy}>{form.busy ? t('Đang xử lý...') : submitLabel}</button>
         {footer}
       </form>
     </div>
@@ -28,26 +29,26 @@ function AccountForm({ title, intro, fields, initial = {}, submit, submitLabel, 
 
 const EMAIL = ['email', 'Email', 'email', 'email']
 const NEW_PASSWORD = [
-  ['password', 'Mật khẩu mới', 'password', 'new-password'],
-  ['confirm', 'Nhập lại mật khẩu mới', 'password', 'new-password'],
+  ['password', t('Mật khẩu mới'), 'password', 'new-password'],
+  ['confirm', t('Nhập lại mật khẩu mới'), 'password', 'new-password'],
 ]
 
 export function Login() {
   const { login } = useAuth()
   return (
     <AccountForm
-      title="Đăng nhập"
-      submitLabel="Đăng nhập"
-      fields={[EMAIL, ['password', 'Mật khẩu', 'password', 'current-password']]}
+      title={t('Đăng nhập')}
+      submitLabel={t('Đăng nhập')}
+      fields={[EMAIL, ['password', t('Mật khẩu'), 'password', 'current-password']]}
       initial={{ remember: false }}
       submit={login} // GuestRoute tự chuyển trang khi đã có user
       extra={({ values, set }) => (
         <label className="check">
           <input type="checkbox" checked={values.remember} onChange={(e) => set('remember', e.target.checked)} />
-          <span>Ghi nhớ đăng nhập trong 30 ngày</span>
+          <span>{t('Ghi nhớ đăng nhập trong 30 ngày')}</span>
         </label>
       )}
-      footer={<p className="form-links"><Link to="/forgot-password">Quên mật khẩu?</Link><Link to="/register">Tạo tài khoản</Link></p>}
+      footer={<p className="form-links"><Link to="/forgot-password">{t('Quên mật khẩu?')}</Link><Link to="/register">{t('Tạo tài khoản')}</Link></p>}
     />
   )
 }
@@ -57,19 +58,19 @@ export function Register() {
   const toast = useToast()
   return (
     <AccountForm
-      title="Tạo tài khoản"
-      submitLabel="Đăng ký"
+      title={t('Tạo tài khoản')}
+      submitLabel={t('Đăng ký')}
       fields={[
-        ['username', 'Tên đăng nhập', 'text', 'username'],
+        ['username', t('Tên đăng nhập'), 'text', 'username'],
         EMAIL,
-        ['password', 'Mật khẩu (ít nhất 6 ký tự)', 'password', 'new-password'],
-        ['confirm', 'Nhập lại mật khẩu', 'password', 'new-password'],
+        ['password', t('Mật khẩu (ít nhất 6 ký tự)'), 'password', 'new-password'],
+        ['confirm', t('Nhập lại mật khẩu'), 'password', 'new-password'],
       ]}
       submit={async (values) => {
         toast((await api('/register', { method: 'POST', body: values })).message)
         navigate('/login')
       }}
-      footer={<p className="form-links"><Link to="/login">Đã có tài khoản? Đăng nhập</Link></p>}
+      footer={<p className="form-links"><Link to="/login">{t('Đã có tài khoản? Đăng nhập')}</Link></p>}
     />
   )
 }
@@ -79,15 +80,15 @@ export function ForgotPassword() {
   const toast = useToast()
   return (
     <AccountForm
-      title="Quên mật khẩu"
-      intro="Nhập email đã đăng ký, chúng tôi sẽ gửi link đặt lại mật khẩu."
-      submitLabel="Gửi link đặt lại"
+      title={t('Quên mật khẩu')}
+      intro={t('Nhập email đã đăng ký, chúng tôi sẽ gửi link đặt lại mật khẩu.')}
+      submitLabel={t('Gửi link đặt lại')}
       fields={[EMAIL]}
       submit={async (values) => {
         toast((await api('/forgot-password', { method: 'POST', body: values })).message)
         navigate('/login')
       }}
-      footer={<p className="form-links"><Link to="/login">Quay lại đăng nhập</Link></p>}
+      footer={<p className="form-links"><Link to="/login">{t('Quay lại đăng nhập')}</Link></p>}
     />
   )
 }
@@ -98,8 +99,8 @@ export function ResetPassword() {
   const toast = useToast()
   return (
     <AccountForm
-      title="Đặt lại mật khẩu"
-      submitLabel="Đặt lại mật khẩu"
+      title={t('Đặt lại mật khẩu')}
+      submitLabel={t('Đặt lại mật khẩu')}
       fields={NEW_PASSWORD}
       submit={async (values) => {
         toast((await api(`/reset-password/${encodeURIComponent(token)}`, { method: 'POST', body: values })).message)
@@ -114,18 +115,18 @@ export function ChangePassword() {
   const toast = useToast()
   return (
     <AccountForm
-      title="Đổi mật khẩu"
-      submitLabel="Đổi mật khẩu"
+      title={t('Đổi mật khẩu')}
+      submitLabel={t('Đổi mật khẩu')}
       fields={[
-        ['old_password', 'Mật khẩu hiện tại', 'password', 'current-password'],
-        ['new_password', 'Mật khẩu mới (ít nhất 6 ký tự)', 'password', 'new-password'],
-        ['confirm', 'Nhập lại mật khẩu mới', 'password', 'new-password'],
+        ['old_password', t('Mật khẩu hiện tại'), 'password', 'current-password'],
+        ['new_password', t('Mật khẩu mới (ít nhất 6 ký tự)'), 'password', 'new-password'],
+        ['confirm', t('Nhập lại mật khẩu mới'), 'password', 'new-password'],
       ]}
       submit={async (values) => {
         toast((await api('/change-password', { method: 'POST', body: values })).message)
         navigate('/profile')
       }}
-      footer={<p className="form-links"><Link to="/profile">Hủy</Link></p>}
+      footer={<p className="form-links"><Link to="/profile">{t('Hủy')}</Link></p>}
     />
   )
 }
@@ -134,14 +135,14 @@ export function Profile() {
   const { user } = useAuth()
   return (
     <div className="narrow">
-      <PageHeader title="Cá nhân" />
+      <PageHeader title={t('Cá nhân')} />
       <div className="card">
         <dl className="details">
-          <div><dt>Tên đăng nhập</dt><dd>{user.username}</dd></div>
+          <div><dt>{t('Tên đăng nhập')}</dt><dd>{user.username}</dd></div>
           <div><dt>Email</dt><dd>{user.email}</dd></div>
-          <div><dt>Thành viên từ</dt><dd>{formatDate(user.created_at)}</dd></div>
+          <div><dt>{t('Thành viên từ')}</dt><dd>{formatDate(user.created_at)}</dd></div>
         </dl>
-        {!user.is_demo && <Link className="button" to="/change-password">Đổi mật khẩu</Link>}
+        {!user.is_demo && <Link className="button" to="/change-password">{t('Đổi mật khẩu')}</Link>}
       </div>
     </div>
   )

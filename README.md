@@ -84,6 +84,7 @@
 
 * **React SPA** (Vite, React Router). Flask phục vụ bản build trong `app/static/dist` và trả JSON ở `/api`.
 * **Hệ thiết kế:** theo [DESIGN.md](DESIGN.md) (Mercury, từ [awesome-design-md](https://github.com/VoltAgent/awesome-design-md)).
+* **Hai ngôn ngữ:** tiếng Việt (mặc định) và tiếng Anh, đổi bằng nút trên thanh điều hướng, lưu trong cookie `lang`. Chữ tiếng Việt trong code là khóa; bản dịch nằm ở `frontend/src/en.js` (giao diện) và `app/i18n.py` (API, email). Thiếu bản dịch thì test báo lỗi.
 * **Biểu đồ:** bullet chart cho chi tiêu so với hạn mức; biểu đồ cột cho chi tiêu 14 ngày và dự báo 7 ngày.
 * **Import CSV:** nhận diện bảng mã và dấu phân cách, báo rõ dòng nào bị bỏ qua và lý do.
 

@@ -3,6 +3,8 @@ import { Link } from 'react-router'
 import { api } from '../api'
 import { useAuth, useLeaveSession } from '../auth'
 import { useForm } from '../form'
+import { isEnglish, t } from '../i18n'
+import * as English from './PublicEnglish'
 import { Field, PageHeader, useToast } from '../ui'
 
 export function Landing() {
@@ -24,27 +26,50 @@ export function Landing() {
   return (
     <>
       <section className="hero">
-        <h1>Tiền bạc và công việc, gọn trong một nơi</h1>
-        <p>Ghi lại thu chi, đặt ngân sách cho từng khoản và sắp xếp việc cần làm mỗi ngày.</p>
+        <h1>{t('Tiền bạc và công việc, gọn trong một nơi')}</h1>
+        <p>{t('Ghi lại thu chi, đặt ngân sách cho từng khoản và sắp xếp việc cần làm mỗi ngày.')}</p>
         <div className="actions">
           {user ? (
             <>
-              <Link className="button primary" to="/dashboard">Vào không gian làm việc</Link>
-              {user.is_demo && <button className="button" onClick={() => leave('/register')}>Tạo tài khoản riêng</button>}
+              <Link className="button primary" to="/dashboard">{t('Vào không gian làm việc')}</Link>
+              {user.is_demo && <button className="button" onClick={() => leave('/register')}>{t('Tạo tài khoản riêng')}</button>}
             </>
           ) : (
             <>
-              <Link className="button primary" to="/register">Tạo tài khoản</Link>
-              <button className="button" onClick={tryDemo} disabled={busy}>{busy ? 'Đang mở...' : 'Dùng thử không cần đăng ký'}</button>
+              <Link className="button primary" to="/register">{t('Tạo tài khoản')}</Link>
+              <button className="button" onClick={tryDemo} disabled={busy}>{busy ? t('Đang mở...') : t('Dùng thử không cần đăng ký')}</button>
             </>
           )}
         </div>
       </section>
       <section className="grid-3">
-        <div className="card tint"><h2>Chi tiêu</h2><p>Theo dõi thu nhập, chi tiêu theo từng ví và danh mục. Nhập hàng loạt từ file CSV.</p></div>
-        <div className="card tint"><h2>Ngân sách</h2><p>Đặt hạn mức cho từng danh mục mỗi tháng và thấy ngay khoản nào sắp vượt.</p></div>
-        <div className="card tint"><h2>Công việc</h2><p>Tự phân loại việc theo mức quan trọng và hạn chót để biết nên làm gì trước.</p></div>
+        <div className="card tint"><h2>{t('Chi tiêu#tổng')}</h2><p>{t('Theo dõi thu nhập, chi tiêu theo từng ví và danh mục. Nhập hàng loạt từ file CSV.')}</p></div>
+        <div className="card tint"><h2>{t('Ngân sách')}</h2><p>{t('Đặt hạn mức cho từng danh mục mỗi tháng và thấy ngay khoản nào sắp vượt.')}</p></div>
+        <div className="card tint"><h2>{t('Công việc')}</h2><p>{t('Tự phân loại việc theo mức quan trọng và hạn chót để biết nên làm gì trước.')}</p></div>
       </section>
+    </>
+  )
+}
+
+function GuideText() {
+  return (
+    <>
+      <h2>1. Ghi giao dịch</h2>
+      <ul>
+        <li>Tạo ví ở mục <strong>{t('Ví tiền')}</strong> với số dư ban đầu, để tổng tài sản được tính đúng.</li>
+        <li>Vào <strong>{t('Giao dịch')}</strong>, chọn <strong>{t('Thêm giao dịch')}</strong>, nhập số tiền, danh mục, ví và ngày.</li>
+        <li>Có sẵn dữ liệu trong Excel thì dùng <strong>{t('Nhập CSV')}</strong>. Cấu trúc file nằm ở cuối trang Giao dịch.</li>
+      </ul>
+      <h2>2. Lập ngân sách</h2>
+      <ul>
+        <li>Vào <strong>{t('Ngân sách')}</strong>, chọn danh mục, tháng, năm và nhập hạn mức.</li>
+        <li>Trang Tổng quan so sánh chi tiêu với hạn mức. Khoản vượt mức chuyển sang màu đỏ kèm số tiền vượt.</li>
+      </ul>
+      <h2>3. Quản lý công việc</h2>
+      <ul>
+        <li>Vào <strong>{t('Công việc')}</strong>, chọn <strong>{t('Thêm công việc')}</strong>, điền hạn chót và đánh dấu <strong>{t('Quan trọng')}</strong> nếu cần.</li>
+        <li>Việc còn từ 3 ngày trở xuống được coi là gấp. Hệ thống tự gắn nhãn Làm ngay, Lên lịch, Nhanh gọn hoặc Bình thường.</li>
+      </ul>
     </>
   )
 }
@@ -53,32 +78,16 @@ export function Guide() {
   const { user } = useAuth()
   return (
     <article className="prose">
-      <PageHeader title="Hướng dẫn sử dụng" />
-      <h2>1. Ghi giao dịch</h2>
-      <ul>
-        <li>Tạo ví ở mục <strong>Ví tiền</strong> với số dư ban đầu, để tổng tài sản được tính đúng.</li>
-        <li>Vào <strong>Giao dịch</strong>, chọn <strong>Thêm giao dịch</strong>, nhập số tiền, danh mục, ví và ngày.</li>
-        <li>Có sẵn dữ liệu trong Excel thì dùng <strong>Nhập CSV</strong>. Cấu trúc file nằm ở cuối trang Giao dịch.</li>
-      </ul>
-      <h2>2. Lập ngân sách</h2>
-      <ul>
-        <li>Vào <strong>Ngân sách</strong>, chọn danh mục, tháng, năm và nhập hạn mức.</li>
-        <li>Trang Tổng quan so sánh chi tiêu với hạn mức. Khoản vượt mức chuyển sang màu đỏ kèm số tiền vượt.</li>
-      </ul>
-      <h2>3. Quản lý công việc</h2>
-      <ul>
-        <li>Vào <strong>Công việc</strong>, chọn <strong>Thêm công việc</strong>, điền hạn chót và đánh dấu <strong>Quan trọng</strong> nếu cần.</li>
-        <li>Việc còn từ 3 ngày trở xuống được coi là gấp. Hệ thống tự gắn nhãn Làm ngay, Lên lịch, Nhanh gọn hoặc Bình thường.</li>
-      </ul>
-      {!user && <Link className="button primary" to="/register">Tạo tài khoản</Link>}
+      <PageHeader title={t('Hướng dẫn sử dụng')} />
+      {isEnglish ? <English.GuideText /> : <GuideText />}
+      {!user && <Link className="button primary" to="/register">{t('Tạo tài khoản')}</Link>}
     </article>
   )
 }
 
-export function Privacy() {
+function PrivacyText() {
   return (
-    <article className="prose">
-      <PageHeader title="Chính sách dữ liệu" />
+    <>
       <p className="muted">Cập nhật lần cuối: Tháng 11 năm 2026</p>
       <h2>1. Dữ liệu chúng tôi thu thập</h2>
       <ul>
@@ -99,6 +108,15 @@ export function Privacy() {
       </ul>
       <h2>4. Quyền của bạn</h2>
       <p>Bạn có toàn quyền kiểm soát dữ liệu của mình. Bạn có thể xóa từng giao dịch, hoặc liên hệ với chúng tôi để yêu cầu xóa hoàn toàn tài khoản và dữ liệu cá nhân khỏi hệ thống.</p>
+    </>
+  )
+}
+
+export function Privacy() {
+  return (
+    <article className="prose">
+      <PageHeader title={t('Chính sách dữ liệu')} />
+      {isEnglish ? <English.PrivacyText /> : <PrivacyText />}
     </article>
   )
 }
@@ -112,15 +130,15 @@ export function Contact() {
   const { bind, errors } = form
   return (
     <div className="narrow">
-      <PageHeader title="Liên hệ hỗ trợ" />
+      <PageHeader title={t('Liên hệ hỗ trợ')} />
       <form className="card" onSubmit={form.onSubmit} noValidate>
         <p className="muted">
-          Hoặc liên hệ trực tiếp: <a href="mailto:dk1562006@gmail.com">dk1562006@gmail.com</a>, hotline <a href="tel:0793249871">0793249871</a> (giờ hành chính).
+          {t('Hoặc liên hệ trực tiếp:')} <a href="mailto:dk1562006@gmail.com">dk1562006@gmail.com</a>, hotline <a href="tel:0793249871">0793249871</a> ({t('giờ hành chính')}).
         </p>
-        <Field label="Họ và tên" error={errors.name}>{(p) => <input {...p} autoComplete="name" maxLength={100} {...bind('name')} />}</Field>
-        <Field label="Email của bạn" error={errors.email}>{(p) => <input {...p} type="email" autoComplete="email" maxLength={120} {...bind('email')} />}</Field>
-        <Field label="Nội dung cần hỗ trợ" error={errors.message}>{(p) => <textarea {...p} rows="5" maxLength={5000} {...bind('message')} />}</Field>
-        <button className="button primary" disabled={form.busy}>{form.busy ? 'Đang gửi...' : 'Gửi yêu cầu'}</button>
+        <Field label={t('Họ và tên')} error={errors.name}>{(p) => <input {...p} autoComplete="name" maxLength={100} {...bind('name')} />}</Field>
+        <Field label={t('Email của bạn')} error={errors.email}>{(p) => <input {...p} type="email" autoComplete="email" maxLength={120} {...bind('email')} />}</Field>
+        <Field label={t('Nội dung cần hỗ trợ')} error={errors.message}>{(p) => <textarea {...p} rows="5" maxLength={5000} {...bind('message')} />}</Field>
+        <button className="button primary" disabled={form.busy}>{form.busy ? t('Đang gửi...') : t('Gửi yêu cầu')}</button>
       </form>
     </div>
   )
@@ -129,8 +147,8 @@ export function Contact() {
 export function NotFound() {
   return (
     <div className="empty">
-      <h1>Không tìm thấy trang</h1>
-      <Link className="button" to="/">Về trang chủ</Link>
+      <h1>{t('Không tìm thấy trang')}</h1>
+      <Link className="button" to="/">{t('Về trang chủ')}</Link>
     </div>
   )
 }

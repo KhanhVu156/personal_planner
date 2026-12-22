@@ -10,6 +10,7 @@ from sqlalchemy.orm import joinedload
 
 from app import db
 from app.forms import EXPENSE_CATEGORIES, INCOME_CATEGORIES, TransactionForm
+from app.i18n import t
 from app.models import Transaction, Wallet
 from app.utils import form_errors, iso_date, json_body, json_form, own_or_404, parse_vnd_amount
 
@@ -89,7 +90,7 @@ def save_transaction(id=None):
     trans.wallet_id = form.wallet_id.data or None
     db.session.add(trans)
     db.session.commit()
-    return jsonify(message='Đã cập nhật giao dịch.' if id else 'Đã thêm giao dịch.')
+    return jsonify(message=t('Đã cập nhật giao dịch.' if id else 'Đã thêm giao dịch.'))
 
 
 @bp.route('/<int:id>', methods=['DELETE'])
@@ -97,7 +98,7 @@ def save_transaction(id=None):
 def delete_transaction(id):
     db.session.delete(own_or_404(Transaction, id))
     db.session.commit()
-    return jsonify(message='Đã xóa giao dịch.')
+    return jsonify(message=t('Đã xóa giao dịch.'))
 
 
 @bp.route('/assign-wallet', methods=['POST'])
@@ -106,26 +107,27 @@ def assign_wallet():
     """Gán mọi giao dịch chưa có ví vào một ví đang hoạt động."""
     wallet_id = json_body().get('wallet_id')
     if type(wallet_id) is not int:
-        return jsonify(error='Vui lòng chọn ví.'), 400
+        return jsonify(error=t('Vui lòng chọn ví.')), 400
     wallet = own_or_404(Wallet, wallet_id)
     if not wallet.is_active:
-        return jsonify(error='Ví này đang bị ẩn.'), 400
+        return jsonify(error=t('Ví này đang bị ẩn.')), 400
     count = Transaction.query.filter_by(user_id=current_user.id, wallet_id=None).update({'wallet_id': wallet.id})
     db.session.commit()
-    return jsonify(message=f'Đã gán {count} giao dịch vào ví "{wallet.name}".')
+    return jsonify(message=t('Đã gán {count} giao dịch vào ví "{name}".', count=count, name=wallet.name))
 
 
 @bp.route('/template')
 @login_required
 def download_template():
     # ="YYYY-MM-DD" ép Excel giữ cột ngày ở dạng văn bản; \ufeff để Excel nhận đúng UTF-8.
-    content = (
-        '\ufeffNgày,Mô tả,Số tiền,Danh mục,Loại\r\n'
-        '="2024-05-20",Ăn sáng,50000,Ăn uống,Chi tiêu\r\n'
-        '="2024-05-21",Lương tháng 5,15000000,Lương,Thu nhập\r\n'
-    )
+    rows = [
+        [t(label) for label in COLUMN_LABELS.values()],
+        ['="2024-05-20"', t('Ăn sáng'), '50000', t('Ăn uống'), t('Chi tiêu')],
+        ['="2024-05-21"', t('Lương tháng 5'), '15000000', t('Lương'), t('Thu nhập')],
+    ]
+    content = '\ufeff' + ''.join(','.join(row) + '\r\n' for row in rows)
     return send_file(io.BytesIO(content.encode('utf-8')), mimetype='text/csv',
-                     as_attachment=True, download_name='template_giao_dich.csv')
+                     as_attachment=True, download_name=t('template_giao_dich.csv'))
 
 
 def decode_csv(raw):
@@ -156,24 +158,24 @@ def parse_row(row):
     values = {k: (row.get(k) or '').strip() for k in COLUMN_LABELS}
     match = re.search(r'\d{4}-\d{2}-\d{2}', values['date'])
     if not match:
-        raise ValueError('ngày phải có dạng YYYY-MM-DD')
+        raise ValueError(t('ngày phải có dạng YYYY-MM-DD'))
     try:
         date = datetime.strptime(match.group(), '%Y-%m-%d').date()
     except ValueError:
-        raise ValueError('ngày không tồn tại')
+        raise ValueError(t('ngày không tồn tại'))
 
     amount = abs(parse_vnd_amount(values['amount']) or 0)
     if not 0 < amount <= MAX_AMOUNT:
-        raise ValueError('số tiền không hợp lệ')
+        raise ValueError(t('số tiền không hợp lệ'))
     if not 0 < len(values['description']) <= 200:
-        raise ValueError('mô tả trống hoặc dài quá 200 ký tự')
+        raise ValueError(t('mô tả trống hoặc dài quá 200 ký tự'))
 
     type_ = TYPE_MAP.get(values['type'].lower())
     if not type_:
-        raise ValueError('loại phải là "Chi tiêu" hoặc "Thu nhập"')
+        raise ValueError(t('loại phải là "Chi tiêu" hoặc "Thu nhập"'))
     category = CATEGORY_MAP.get(values['category'].lower(), 'other')
     if category not in (INCOME_CATEGORIES if type_ == 'income' else EXPENSE_CATEGORIES):
-        raise ValueError('danh mục không khớp với loại giao dịch')
+        raise ValueError(t('danh mục không khớp với loại giao dịch'))
     return {'date': date, 'description': values['description'], 'amount': amount, 'category': category, 'type': type_}
 
 
@@ -182,7 +184,7 @@ def parse_row(row):
 def import_csv():
     file = request.files.get('csv_file')
     if not file or not file.filename:
-        return jsonify(error='Chưa có file nào được tải lên.'), 400
+        return jsonify(error=t('Chưa có file nào được tải lên.')), 400
     text = decode_csv(file.read()).replace('\x00', '')
 
     header = text.split('\n', 1)[0]
@@ -190,9 +192,9 @@ def import_csv():
     reader = csv.DictReader(io.StringIO(text, newline=''), delimiter=delimiter)
     names = [(f or '').strip().lower() for f in reader.fieldnames or []]
     reader.fieldnames = [COLUMN_MAP.get(n, n) for n in names]
-    missing = [label for key, label in COLUMN_LABELS.items() if key not in reader.fieldnames]
+    missing = [t(label) for key, label in COLUMN_LABELS.items() if key not in reader.fieldnames]
     if missing:
-        return jsonify(error=f'File CSV thiếu cột: {", ".join(missing)}. Hãy tải file mẫu để xem cấu trúc.'), 400
+        return jsonify(error=t('File CSV thiếu cột: {columns}. Hãy tải file mẫu để xem cấu trúc.', columns=', '.join(missing))), 400
 
     wallet = Wallet.query.filter_by(user_id=current_user.id, is_active=True).order_by(Wallet.id).first()
     parsed, skipped = [], []
@@ -201,9 +203,9 @@ def import_csv():
             try:
                 parsed.append(parse_row(row))
             except ValueError as e:
-                skipped.append(f'Dòng {reader.line_num}: {e}')
+                skipped.append(t('Dòng {line}: {reason}', line=reader.line_num, reason=e))
     except csv.Error:
-        return jsonify(error='Không đọc được file CSV. Hãy kiểm tra lại định dạng.'), 400
+        return jsonify(error=t('Không đọc được file CSV. Hãy kiểm tra lại định dạng.')), 400
 
     # Đếm theo số lần xuất hiện: hai ly cà phê giống nhau trong một file là hợp lệ,
     # còn nhập lại đúng file đó thì mọi dòng đều đã có.

@@ -5,6 +5,7 @@ from itsdangerous import BadData, URLSafeTimedSerializer
 
 from app import db, send_email
 from app.forms import ChangePasswordForm, ForgotPasswordForm, LoginForm, RegistrationForm, ResetPasswordForm
+from app.i18n import t
 from app.models import User
 from app.services.demo import create_demo_user
 from app.utils import client_ip, form_errors, iso_date, json_form, rate_limit
@@ -61,7 +62,7 @@ def register():
     user.set_password(form.password.data)
     db.session.add(user)
     db.session.commit()
-    return jsonify(message='Đăng ký thành công! Vui lòng đăng nhập.'), 201
+    return jsonify(message=t('Đăng ký thành công! Vui lòng đăng nhập.')), 201
 
 
 @bp.route('/login', methods=['POST'])
@@ -74,7 +75,7 @@ def login():
     rate_limit('login-ip', ip, 50, 15)
     user = User.query.filter_by(email=form.email.data).first()
     if not user or user.is_demo or not user.check_password(form.password.data):
-        return jsonify(error='Email hoặc mật khẩu không chính xác.'), 400
+        return jsonify(error=t('Email hoặc mật khẩu không chính xác.')), 400
     return start_session(user, form.remember.data)
 
 
@@ -87,7 +88,7 @@ def demo():
 @bp.route('/logout', methods=['POST'])
 def logout():
     logout_user()
-    return jsonify(message='Bạn đã đăng xuất.')
+    return jsonify(message=t('Bạn đã đăng xuất.'))
 
 
 @bp.route('/forgot-password', methods=['POST'])
@@ -102,47 +103,48 @@ def forgot_password():
         reset_url = f'{request.host_url}reset-password/{generate_token(user)}'
         html_content = f"""
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2>Yêu cầu đặt lại mật khẩu</h2>
-            <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>Personal Planner</strong> dùng email này.</p>
+            <h2>{t('Yêu cầu đặt lại mật khẩu')}</h2>
+            <p>{t('Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>Personal Planner</strong> dùng email này.')}</p>
             <p style="margin: 30px 0;">
-                <a href="{reset_url}" style="background-color: #5266eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 32px;">Đặt lại mật khẩu</a>
+                <a href="{reset_url}" style="background-color: #5266eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 32px;">{t('Đặt lại mật khẩu')}</a>
             </p>
-            <p style="font-size: 13px;">Link có hiệu lực trong 1 giờ và chỉ dùng được một lần. Nếu nút không hoạt động, hãy mở đường dẫn sau:</p>
+            <p style="font-size: 13px;">{t('Link có hiệu lực trong 1 giờ và chỉ dùng được một lần. Nếu nút không hoạt động, hãy mở đường dẫn sau:')}</p>
             <p style="font-size: 13px; word-break: break-all;">{reset_url}</p>
-            <p style="font-size: 12px; color: #70707d;">Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.</p>
+            <p style="font-size: 12px; color: #70707d;">{t('Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.')}</p>
         </div>
         """
-        text_content = f'Để đặt lại mật khẩu, vui lòng truy cập:\n{reset_url}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.'
+        text_content = '\n'.join([t('Để đặt lại mật khẩu, vui lòng truy cập:'), reset_url, '',
+                                  t('Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.')])
         # Lỗi gửi mail đã được send_email ghi log; không báo ra ngoài để tránh lộ email nào có tài khoản.
-        send_email('Yêu cầu đặt lại mật khẩu - Personal Planner', user.email, html_content, text_content)
-    return jsonify(message='Nếu email này có tài khoản, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.')
+        send_email(f"{t('Yêu cầu đặt lại mật khẩu')} - Personal Planner", user.email, html_content, text_content)
+    return jsonify(message=t('Nếu email này có tài khoản, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.'))
 
 
 @bp.route('/reset-password/<token>', methods=['POST'])
 def reset_token(token):
     user = user_from_token(token)
     if not user:
-        return jsonify(error='Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.'), 400
+        return jsonify(error=t('Link đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.')), 400
     form = json_form(ResetPasswordForm)
     if not form.validate():
         return form_errors(form)
     user.set_password(form.password.data)
     db.session.commit()
-    return jsonify(message='Mật khẩu đã được cập nhật. Bạn có thể đăng nhập ngay.')
+    return jsonify(message=t('Mật khẩu đã được cập nhật. Bạn có thể đăng nhập ngay.'))
 
 
 @bp.route('/change-password', methods=['POST'])
 @login_required
 def change_password():
     if current_user.is_demo:
-        return jsonify(error='Không thể đổi mật khẩu của tài khoản dùng thử.'), 403
+        return jsonify(error=t('Không thể đổi mật khẩu của tài khoản dùng thử.')), 403
     form = json_form(ChangePasswordForm)
     if not form.validate():
         return form_errors(form)
     if not current_user.check_password(form.old_password.data):
-        return jsonify(error='Vui lòng kiểm tra lại thông tin.', errors={'old_password': 'Mật khẩu cũ không chính xác.'}), 400
+        return jsonify(error=t('Vui lòng kiểm tra lại thông tin.'), errors={'old_password': t('Mật khẩu cũ không chính xác.')}), 400
     current_user.set_password(form.new_password.data)
     db.session.commit()
     # Mọi phiên cũ vừa hết hiệu lực: cấp lại phiên cho thiết bị này
     login_user(current_user._get_current_object(), remember='remember_token' in request.cookies)
-    return jsonify(message='Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.')
+    return jsonify(message=t('Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.'))

@@ -7,6 +7,7 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%235266eb'/><path d='M9 17l5 5 9-11' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
     <title>Personal Planner</title>
     <script>
+      if (/(?:^|; )lang=en(?:;|$)/.test(document.cookie)) document.documentElement.lang = 'en'
       // Đặt theme trước khi vẽ để không bị nháy sáng
       const saved = localStorage.getItem('darkMode')
       const dark = saved ? saved === 'enabled' : matchMedia('(prefers-color-scheme: dark)').matches

@@ -5,6 +5,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.forms import TaskForm
+from app.i18n import t
 from app.models import Task
 from app.utils import form_errors, iso_date, json_body, json_form, own_or_404
 
@@ -60,7 +61,7 @@ def save_task(id=None):
         task.status = 'in_progress'
     db.session.add(task)
     db.session.commit()
-    return jsonify(message='Đã cập nhật công việc.' if id else 'Đã thêm công việc mới.')
+    return jsonify(message=t('Đã cập nhật công việc.' if id else 'Đã thêm công việc mới.'))
 
 
 @bp.route('/<int:id>', methods=['DELETE'])
@@ -68,7 +69,7 @@ def save_task(id=None):
 def delete_task(id):
     db.session.delete(own_or_404(Task, id))
     db.session.commit()
-    return jsonify(message='Đã xóa công việc.')
+    return jsonify(message=t('Đã xóa công việc.'))
 
 
 @bp.route('/<int:id>/progress', methods=['POST'])
@@ -77,7 +78,7 @@ def update_progress(id):
     task = own_or_404(Task, id)
     progress = json_body().get('progress')
     if type(progress) is not int or not 0 <= progress <= 100:
-        return jsonify(error='Tiến độ không hợp lệ.'), 400
+        return jsonify(error=t('Tiến độ không hợp lệ.')), 400
     task.progress = progress
     task.status = {0: 'pending', 100: 'done'}.get(progress, 'in_progress')
     db.session.commit()

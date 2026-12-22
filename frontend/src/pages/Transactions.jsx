@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { api, useApi } from '../api'
 import { useForm } from '../form'
 import { CATEGORIES, EXPENSE_CATEGORIES, formatDate, formatMoney, formatNumber, INCOME_CATEGORIES, todayIso, TYPES, WALLET_TYPES } from '../format'
-import { ConfirmDialog, Empty, Field, Loadable, MoneyInput, PageHeader, Select, useToast } from '../ui'
+import { t } from '../i18n'
+import { ConfirmDialog, Dropdown, Empty, Field, Loadable, MoneyInput, PageHeader, Select, useToast } from '../ui'
 
 export function TransactionList() {
   const [params, setParams] = useSearchParams()
@@ -26,43 +27,43 @@ export function TransactionList() {
 
   return (
     <>
-      <PageHeader title="Lịch sử giao dịch">
+      <PageHeader title={t('Lịch sử giao dịch')}>
         <ImportButton onDone={state.reload} onSkipped={setResult} />
-        <Link className="button primary" to="/transactions/add">Thêm giao dịch</Link>
+        <Link className="button primary" to="/transactions/add">{t('Thêm giao dịch')}</Link>
       </PageHeader>
       {result && (
         <div className="notice" role="alert">
-          <strong>Đã nhập {result.imported} giao dịch{result.skipped > 0 && `, bỏ qua ${result.skipped} dòng lỗi`}</strong>
-          {result.duplicates > 0 && <p>{result.duplicates} dòng trùng với giao dịch đã có nên không nhập lại.</p>}
+          <strong>{t(result.skipped ? 'Đã nhập {count} giao dịch, bỏ qua {skipped} dòng lỗi' : 'Đã nhập {count} giao dịch', { count: result.imported, skipped: result.skipped })}</strong>
+          {result.duplicates > 0 && <p>{t('{count} dòng trùng với giao dịch đã có nên không nhập lại.', { count: result.duplicates })}</p>}
           {result.skipped > 0 && <ul>{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
-          {result.skipped > result.errors.length && <p>và {result.skipped - result.errors.length} dòng khác.</p>}
-          <button className="text-button" onClick={() => setResult(null)}>Đóng</button>
+          {result.skipped > result.errors.length && <p>{t('và {count} dòng khác.', { count: result.skipped - result.errors.length })}</p>}
+          <button className="text-button" onClick={() => setResult(null)}>{t('Đóng')}</button>
         </div>
       )}
       <Loadable state={state}>
         {({ items, pages, total }) => items.length === 0 ? (
-          <Empty to="/transactions/add" action="Thêm giao dịch đầu tiên">Chưa có giao dịch nào.</Empty>
+          <Empty to="/transactions/add" action={t('Thêm giao dịch đầu tiên')}>{t('Chưa có giao dịch nào.')}</Empty>
         ) : (
           <>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Bảng giao dịch">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label={t('Bảng giao dịch')}>
               <table className="cards">
                 <thead>
-                  <tr><th>Ngày</th><th>Mô tả</th><th>Danh mục</th><th>Ví</th><th className="num">Số tiền</th><th><span className="sr-only">Thao tác</span></th></tr>
+                  <tr><th>{t('Ngày')}</th><th>{t('Mô tả')}</th><th>{t('Danh mục')}</th><th>{t('Ví')}</th><th className="num">{t('Số tiền')}</th><th><span className="sr-only">{t('Thao tác')}</span></th></tr>
                 </thead>
                 <tbody>
-                  {items.map((t) => (
-                    <tr key={t.id}>
-                      <td className="nowrap">{formatDate(t.date)}</td>
-                      <td className="wrap main">{t.description}</td>
-                      <td>{CATEGORIES[t.category] || t.category}</td>
-                      <td>{t.wallet?.name || <span className="muted">Chưa có ví</span>}</td>
+                  {items.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="nowrap">{formatDate(tx.date)}</td>
+                      <td className="wrap main">{tx.description}</td>
+                      <td>{CATEGORIES[tx.category] || tx.category}</td>
+                      <td>{tx.wallet?.name || <span className="muted">{t('Chưa có ví')}</span>}</td>
                       <td className="num lead">
-                        <span className="sr-only">{TYPES[t.type]} </span>
-                        {t.type === 'income' ? '+' : '−'}{formatMoney(t.amount)}
+                        <span className="sr-only">{TYPES[tx.type]} </span>
+                        {tx.type === 'income' ? '+' : '−'}{formatMoney(tx.amount)}
                       </td>
                       <td className="row-actions">
-                        <Link to={`/transactions/edit/${t.id}`} aria-label={`Sửa ${t.description}`}>Sửa</Link>
-                        <button className="text-button" onClick={() => setDeleting(t)} aria-label={`Xóa ${t.description}`}>Xóa</button>
+                        <Link to={`/transactions/edit/${tx.id}`} aria-label={t('Sửa {name}', { name: tx.description })}>{t('Sửa')}</Link>
+                        <button className="text-button" onClick={() => setDeleting(tx)} aria-label={t('Xóa {name}', { name: tx.description })}>{t('Xóa')}</button>
                       </td>
                     </tr>
                   ))}
@@ -70,10 +71,10 @@ export function TransactionList() {
               </table>
             </div>
             <div className="pager">
-              <span className="muted">Trang {page}/{pages}, {formatNumber(total)} giao dịch</span>
+              <span className="muted">{t('Trang {page}/{pages}, {total} giao dịch', { page, pages, total: formatNumber(total) })}</span>
               <div className="actions">
-                <button className="button" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>Trước</button>
-                <button className="button" disabled={page >= pages} onClick={() => setParams({ page: page + 1 })}>Sau</button>
+                <button className="button" disabled={page <= 1} onClick={() => setParams({ page: page - 1 })}>{t('Trước')}</button>
+                <button className="button" disabled={page >= pages} onClick={() => setParams({ page: page + 1 })}>{t('Sau')}</button>
               </div>
             </div>
           </>
@@ -81,8 +82,8 @@ export function TransactionList() {
       </Loadable>
       <ImportGuide />
       {deleting && (
-        <ConfirmDialog title="Xóa giao dịch?" confirmLabel="Xóa giao dịch" onConfirm={remove} onClose={() => setDeleting(null)}>
-          “{deleting.description}”, {formatMoney(deleting.amount)}. Không thể hoàn tác.
+        <ConfirmDialog title={t('Xóa giao dịch?')} confirmLabel={t('Xóa giao dịch')} onConfirm={remove} onClose={() => setDeleting(null)}>
+          {t('“{name}”, {amount}. Không thể hoàn tác.', { name: deleting.description, amount: formatMoney(deleting.amount) })}
         </ConfirmDialog>
       )}
     </>
@@ -105,7 +106,7 @@ function ImportButton({ onDone, onSkipped }) {
       const res = await api('/transactions/import', { method: 'POST', body })
       const incomplete = res.skipped > 0 || res.duplicates > 0
       onSkipped(incomplete ? res : null)
-      if (!incomplete) toast(`Đã nhập ${res.imported} giao dịch${res.wallet ? ` vào ví "${res.wallet}"` : ''}.`)
+      if (!incomplete) toast(t(res.wallet ? 'Đã nhập {count} giao dịch vào ví "{wallet}".' : 'Đã nhập {count} giao dịch.', { count: res.imported, wallet: res.wallet }))
       if (res.imported) onDone()
     } catch (err) {
       toast(err.message, true)
@@ -117,15 +118,15 @@ function ImportButton({ onDone, onSkipped }) {
   return (
     <>
       <input ref={input} type="file" accept=".csv" hidden onChange={upload} />
-      <button className="button" disabled={busy} onClick={() => input.current.click()}>{busy ? 'Đang nhập...' : 'Nhập CSV'}</button>
+      <button className="button" disabled={busy} onClick={() => input.current.click()}>{busy ? t('Đang nhập...') : t('Nhập CSV')}</button>
     </>
   )
 }
 
 const SAMPLE = [
-  ['Ngày', 'Mô tả', 'Số tiền', 'Danh mục', 'Loại'],
-  ['2024-05-20', 'Ăn sáng', '50000', 'Ăn uống', 'Chi tiêu'],
-  ['2024-05-21', 'Lương tháng 5', '15000000', 'Lương', 'Thu nhập'],
+  [t('Ngày'), t('Mô tả'), t('Số tiền'), t('Danh mục'), t('Loại')],
+  ['2024-05-20', t('Ăn sáng'), '50000', t('Ăn uống'), t('Chi tiêu')],
+  ['2024-05-21', t('Lương tháng 5'), '15000000', t('Lương'), t('Thu nhập')],
 ]
 
 function ImportGuide() {
@@ -148,23 +149,23 @@ function ImportGuide() {
 
   return (
     <details className="card">
-      <summary>Hướng dẫn nhập file CSV</summary>
-      <p>Dòng đầu là tiêu đề, đủ 5 cột như bảng dưới. Cột cách nhau bằng dấu phẩy, chấm phẩy hoặc tab. Nên lưu file dạng UTF-8 để không lỗi tiếng Việt, tối đa 5 MB.</p>
+      <summary>{t('Hướng dẫn nhập file CSV')}</summary>
+      <p>{t('Dòng đầu là tiêu đề, đủ 5 cột như bảng dưới. Cột cách nhau bằng dấu phẩy, chấm phẩy hoặc tab. Nên lưu file dạng UTF-8 để không lỗi tiếng Việt, tối đa 5 MB.')}</p>
       <ul>
-        <li><strong>Ngày:</strong> dạng YYYY-MM-DD.</li>
-        <li><strong>Danh mục:</strong> {Object.values(EXPENSE_CATEGORIES).join(', ')}; riêng thu nhập dùng Lương hoặc Khác.</li>
-        <li><strong>Loại:</strong> Chi tiêu hoặc Thu nhập.</li>
-        <li>Giao dịch được gắn vào ví đang hoạt động tạo sớm nhất. Dòng trùng ngày, mô tả, số tiền, danh mục và loại với giao dịch đã có sẽ không được nhập lại.</li>
+        <li><strong>{t('Ngày')}:</strong> {t('dạng YYYY-MM-DD.')}</li>
+        <li><strong>{t('Danh mục')}:</strong> {t('{categories}; riêng thu nhập dùng Lương hoặc Khác.', { categories: Object.values(EXPENSE_CATEGORIES).join(', ') })}</li>
+        <li><strong>{t('Loại')}:</strong> {t('Chi tiêu hoặc Thu nhập.')}</li>
+        <li>{t('Giao dịch được gắn vào ví đang hoạt động tạo sớm nhất. Dòng trùng ngày, mô tả, số tiền, danh mục và loại với giao dịch đã có sẽ không được nhập lại.')}</li>
       </ul>
-      <div className="table-wrap" tabIndex={0} role="region" aria-label="Dữ liệu mẫu">
+      <div className="table-wrap" tabIndex={0} role="region" aria-label={t('Dữ liệu mẫu')}>
         <table>
           <thead><tr>{SAMPLE[0].map((c) => <th key={c}>{c}</th>)}</tr></thead>
           <tbody>{SAMPLE.slice(1).map((row) => <tr key={row[0]}>{row.map((c) => <td key={c}>{c}</td>)}</tr>)}</tbody>
         </table>
       </div>
       <div className="actions">
-        <a className="button" href="/api/transactions/template" download>Tải file mẫu</a>
-        <button className="button" onClick={copy}>Sao chép dữ liệu mẫu</button>
+        <a className="button" href="/api/transactions/template" download>{t('Tải file mẫu')}</a>
+        <button className="button" onClick={copy}>{t('Sao chép dữ liệu mẫu')}</button>
       </div>
     </details>
   )
@@ -178,7 +179,7 @@ export function TransactionForm() {
   const failed = [wallets, existing].find((s) => s.error)
   return (
     <div className="narrow">
-      <PageHeader title={id ? 'Sửa giao dịch' : 'Thêm giao dịch'} />
+      <PageHeader title={id ? t('Sửa giao dịch') : t('Thêm giao dịch')} />
       <Loadable state={failed || { ...wallets, data: ready ? wallets.data : null }}>
         {({ items }) => <TransactionFields id={id} item={existing.data} wallets={items} />}
       </Loadable>
@@ -203,9 +204,9 @@ function TransactionFields({ id, item, wallets }) {
   })
   const { bind, errors, values } = form
   const categories = values.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
-  const walletOptions = [['0', 'Không chọn ví'], ...wallets.map((w) => [String(w.id), `${w.name} (${WALLET_TYPES[w.wallet_type]})`])]
+  const walletOptions = [['0', t('Không chọn ví')], ...wallets.map((w) => [String(w.id), `${w.name} (${WALLET_TYPES[w.wallet_type]})`])]
   // Giao dịch cũ có thể thuộc ví đã ẩn: vẫn hiện để không bị mất liên kết khi lưu
-  if (item?.wallet && !wallets.some((w) => w.id === item.wallet.id)) walletOptions.push([String(item.wallet.id), `${item.wallet.name} (đã ẩn)`])
+  if (item?.wallet && !wallets.some((w) => w.id === item.wallet.id)) walletOptions.push([String(item.wallet.id), t('{name} (đã ẩn)', { name: item.wallet.name })])
 
   function changeType(e) {
     const type = e.target.value
@@ -216,24 +217,22 @@ function TransactionFields({ id, item, wallets }) {
   return (
     <form className="card" onSubmit={form.onSubmit} noValidate>
       <div className="grid-2">
-        <Field label="Ngày" error={errors.date}>{(p) => <input {...p} type="date" {...bind('date')} />}</Field>
-        <Field label="Loại" error={errors.type}>{(p) => <Select {...p} {...bind('type')} onChange={changeType} options={TYPES} />}</Field>
-        <Field label="Số tiền" error={errors.amount}>
+        <Field label={t('Ngày')} error={errors.date}>{(p) => <input {...p} type="date" {...bind('date')} />}</Field>
+        <Field label={t('Loại')} error={errors.type}>{(p) => <Select {...p} {...bind('type')} onChange={changeType} options={TYPES} />}</Field>
+        <Field label={t('Số tiền')} error={errors.amount}>
           {(p) => <MoneyInput {...p} value={values.amount} onChange={(v) => form.set('amount', v)} autoFocus={!id} />}
         </Field>
-        <Field label="Danh mục" error={errors.category}>{(p) => <Select {...p} {...bind('category')} options={categories} />}</Field>
+        <Field label={t('Danh mục')} error={errors.category}>{(p) => <Select {...p} {...bind('category')} options={categories} />}</Field>
       </div>
-      <Field label="Mô tả" error={errors.description}>{(p) => <input {...p} {...bind('description')} maxLength={200} />}</Field>
-      <Field label="Ví" error={errors.wallet_id} hint="Giao dịch không chọn ví sẽ không tính vào tổng tài sản.">
+      <Field label={t('Mô tả')} error={errors.description}>{(p) => <input {...p} {...bind('description')} maxLength={200} />}</Field>
+      <Field label={t('Ví')} error={errors.wallet_id} hint={t('Giao dịch không chọn ví sẽ không tính vào tổng tài sản.')}>
         {(p) => (
-          <select {...p} {...bind('wallet_id')}>
-            {walletOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <Dropdown {...p} value={values.wallet_id} options={walletOptions} onChange={(value) => form.set('wallet_id', value)} />
         )}
       </Field>
       <div className="actions">
-        <Link className="button" to="/transactions">Hủy</Link>
-        <button className="button primary" disabled={form.busy}>{form.busy ? 'Đang lưu...' : 'Lưu giao dịch'}</button>
+        <Link className="button" to="/transactions">{t('Hủy')}</Link>
+        <button className="button primary" disabled={form.busy}>{form.busy ? t('Đang lưu...') : t('Lưu giao dịch')}</button>
       </div>
     </form>
   )

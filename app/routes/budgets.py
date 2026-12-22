@@ -3,6 +3,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.forms import BudgetForm
+from app.i18n import t
 from app.models import Budget
 from app.utils import form_errors, json_form, own_or_404
 
@@ -39,7 +40,7 @@ def save_budget():
         db.session.add(budget)
     budget.amount = form.amount.data
     db.session.commit()
-    return jsonify(message=f'Đã lưu ngân sách tháng {budget.month}/{budget.year}.')
+    return jsonify(message=t('Đã lưu ngân sách tháng {month}/{year}.', month=budget.month, year=budget.year))
 
 
 @bp.route('/<int:id>', methods=['DELETE'])
@@ -47,4 +48,4 @@ def save_budget():
 def delete_budget(id):
     db.session.delete(own_or_404(Budget, id))
     db.session.commit()
-    return jsonify(message='Đã xóa ngân sách.')
+    return jsonify(message=t('Đã xóa ngân sách.'))

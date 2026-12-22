@@ -1,9 +1,12 @@
 """Chạy: python -m pytest tests"""
+import ast
 import io
 import os
+import re
 import threading
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +14,7 @@ os.environ['RUN_SCHEDULER'] = 'false'
 
 import app as app_module
 from app import create_app, db
+from app.i18n import EN
 from app.models import User, Wallet
 from app.routes.api import forecast_spending
 from app.utils import parse_vnd_amount
@@ -371,3 +375,55 @@ def test_email_is_sent_once_even_if_jobs_overlap(app, monkeypatch):
         for _ in range(3):
             scheduler._send_once('task:1:2026-12-23', 'Tiêu đề', 'a@example.com', 'html', 'text')
     assert len(sent) == 2  # lần đầu lỗi nên được gửi lại, sau đó thì thôi
+
+
+def test_english_messages_and_csv_template(app):
+    english = app.test_client()
+    english.set_cookie('lang', 'en')
+    reply = english.post('/api/register', json={'username': 'ab', 'email': 'x', 'password': '1', 'confirm': '2'}).json
+    assert reply['error'] == 'Please check the details below.'
+    assert reply['errors']['password'] == 'The password must be at least 6 characters.'
+    english.post('/api/demo')
+    data = english.get('/api/dashboard-stats').json
+    assert {w['name'] for w in data['wallets']} == {'Cash', 'Bank', 'E-wallet'}
+    assert '₫' in data['insights'][0] and 'is your largest expense' in data['insights'][0]
+    template = english.get('/api/transactions/template').data
+    assert template.decode('utf-8-sig').startswith('Date,Description,Amount,Category,Type')
+    assert upload(english, template).json['imported'] == 2  # file mẫu tiếng Anh nhập lại được
+    assert upload(english, 'Date,Amount\n').json['error'].startswith('The CSV file is missing columns: Description, Category')
+
+
+def test_translations_are_complete():
+    root = Path(app_module.__file__).parent
+    texts = set()
+    for path in root.rglob('*.py'):
+        for call in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            if isinstance(call, ast.Call) and getattr(call.func, 'id', '') == 't' and call.args:
+                texts |= {n.value for n in ast.walk(call.args[0]) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    forms = ast.walk(ast.parse((root / 'forms.py').read_text(encoding='utf-8')))
+    texts |= {n.value for n in forms if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.search(r'[^\x00-\x7f].*\.$', n.value) and '\n' not in n.value and not n.value.startswith('Form ')}
+    assert not texts - EN.keys()
+    for vi, en in EN.items():
+        assert set(re.findall(r'{\w+}', vi)) == set(re.findall(r'{\w+}', en)), vi
+
+    source = root.parent / 'frontend' / 'src'
+    known = set(re.findall(r"'([^'\n]*)': ", (source / 'en.js').read_text(encoding='utf-8')))
+    for path in source.rglob('*.jsx'):
+        used = re.findall(r"\bt\('([^'\n]*)'", path.read_text(encoding='utf-8'))
+        assert not set(used) - known, path
+
+
+def test_reminder_email_has_both_languages(app, monkeypatch):
+    from app import scheduler
+    sent = []
+    monkeypatch.setattr(scheduler, 'send_email', lambda *email: sent.append(email) or True)
+    monkeypatch.setattr(scheduler.apscheduler, 'app', app, raising=False)
+    client = signup(app, 'alice')
+    today = datetime.now(scheduler.VN_TZ).date()
+    client.post('/api/tasks', json={'title': 'Báo cáo <b>', 'deadline': str(today - timedelta(days=2)), 'status': 'pending', 'progress': 0, 'milestone': 0})
+    client.post('/api/budgets', json={'category': 'food', 'month': today.month, 'year': today.year, 'amount': 10000})
+    client.post('/api/transactions', json={**TX, 'date': str(today)})
+    scheduler.check_deadlines()
+    scheduler.check_budgets()
+    assert [e[0] for e in sent] == ['Công việc đã quá hạn / Task overdue', 'Vượt quá ngân sách / Over budget']
+    assert 'Báo cáo &lt;b&gt;' in sent[0][2] and 'was due on' in sent[0][3] and '"Food"' in sent[1][3]

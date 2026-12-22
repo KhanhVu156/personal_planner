@@ -3,6 +3,7 @@ from html import escape
 from flask import current_app
 from sqlalchemy import func
 from app import apscheduler, db, cache, send_email
+from app.i18n import EN
 from app.models import REAL_USERS, User, Task, Budget, Transaction
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -29,6 +30,13 @@ def _send_once(key, *email):
         return
     if not send_email(*email):
         cache.delete(key)  # gửi lỗi thì lượt sau thử lại
+
+
+def _bilingual_body(username, vi, en):
+    """Trả về (html, text) của email nhắc nhở, tiếng Việt trước, tiếng Anh sau."""
+    paragraphs = [f'Chào {username},', vi, f'Hello {username},', en, 'Personal Planner']
+    html = ''.join(f'<p>{escape(p)}</p>' for p in paragraphs)
+    return f'<div style="font-family: Arial, sans-serif; padding: 20px;">{html}</div>', '\n\n'.join(paragraphs)
 
 
 # Dictionary ánh xạ tên danh mục từ tiếng Anh sang tiếng Việt để hiển thị trong email
@@ -74,21 +82,18 @@ def check_deadlines():
             # Xác định xem task đã quá hạn chưa để đổi nội dung email
             is_overdue = task.deadline.date() < now.date()  # hạn chót chỉ có ngày, trong ngày vẫn còn hạn
             
-            subject = 'Cảnh báo: Công việc đã quá hạn!' if is_overdue else 'Cảnh báo: Công việc sắp đến hạn!'
-            time_msg = 'đã quá hạn từ ngày' if is_overdue else 'sẽ đến hạn vào ngày'
-            color = '#ef4444' if is_overdue else '#f59e0b'
-
-            html_content = f"""
-            <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-                <h3 style="color: {color};">{subject}</h3>
-                <p>Chào <strong>{escape(user.username)}</strong>,</p>
-                <p>Công việc <strong>"{escape(task.title)}"</strong> của bạn {time_msg} <strong>{task.deadline.strftime('%d/%m/%Y')}</strong>.</p>
-                <p>Vui lòng kiểm tra và cập nhật tiến độ công việc để không bỏ lỡ nhé.</p>
-                <br>
-                <p style="font-size: 13px; color: #6b7280;">Trân trọng,<br>Personal Planner.</p>
-            </div>
-            """
-            text_content = f"Chào {user.username},\n\nCông việc '{task.title}' của bạn {time_msg} {task.deadline.strftime('%d/%m/%Y')}. Vui lòng kiểm tra và cập nhật tiến độ.\n\nTrân trọng,\nPersonal Planner."
+            # Job chạy ngoài request nên không biết người dùng đang chọn ngôn ngữ nào: gửi cả hai
+            deadline = task.deadline.strftime('%d/%m/%Y')
+            deadline_en = task.deadline.strftime('%d %b %Y')
+            if is_overdue:
+                subject = 'Công việc đã quá hạn / Task overdue'
+                vi = f'Công việc "{task.title}" của bạn đã quá hạn từ ngày {deadline}.'
+                en = f'Your task "{task.title}" was due on {deadline_en}.'
+            else:
+                subject = 'Công việc sắp đến hạn / Task due soon'
+                vi = f'Công việc "{task.title}" của bạn sẽ đến hạn vào ngày {deadline}.'
+                en = f'Your task "{task.title}" is due on {deadline_en}.'
+            html_content, text_content = _bilingual_body(user.username, vi, en)
 
             # Gửi mail nếu hôm nay chưa có bản app nào gửi
             _send_once(key, subject, user.email, html_content, text_content)
@@ -149,20 +154,13 @@ def check_budgets():
                     # Sử dụng Dictionary để dịch tên danh mục sang tiếng Việt
                     cat_name = CATEGORY_MAP.get(b.category, b.category)
                     
-                    subject = 'Cảnh báo: Vượt quá ngân sách!'
-                    html_content = f"""
-                    <div style="font-family: Arial, sans-serif; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-                        <h3 style="color: #ef4444;">{subject}</h3>
-                        <p>Chào <strong>{escape(user.username)}</strong>,</p>
-                        <p>Bạn đã chi tiêu <strong style="color: #ef4444;">{spent:,.0f} VND</strong> cho danh mục <strong>'{cat_name}'</strong> trong tháng này.</p>
-                        <p>Số tiền này đã vượt quá mức ngân sách <strong>{float(b.amount):,.0f} VND</strong> mà bạn đã đặt ra.</p>
-                        <p>Hãy kiểm tra lại chi tiêu của mình nhé!</p>
-                        <br>
-                        <p style="font-size: 13px; color: #6b7280;">Trân trọng,<br>Personal Planner.</p>
-                    </div>
-                    """
-                    text_content = f"Chào {user.username},\n\nBạn đã chi tiêu {spent:,.0f} VND cho danh mục '{cat_name}' trong tháng này, vượt quá mức ngân sách {float(b.amount):,.0f} VND mà bạn đã đặt ra.\n\nHãy kiểm tra lại chi tiêu của mình nhé!\n\nTrân trọng,\nPersonal Planner."
-                    
+                    subject = 'Vượt quá ngân sách / Over budget'
+                    vi = (f'Bạn đã chi {spent:,.0f} VND cho "{cat_name}" trong tháng này, '
+                          f'vượt mức ngân sách {float(b.amount):,.0f} VND.')
+                    en = (f'You have spent {spent:,.0f} VND on "{EN.get(cat_name, cat_name)}" this month, '
+                          f'over your budget of {float(b.amount):,.0f} VND.')
+                    html_content, text_content = _bilingual_body(user.username, vi, en)
+
                     # Gửi mail nếu hôm nay chưa có bản app nào gửi
                     _send_once(key, subject, user.email, html_content, text_content)
             except Exception as e:
