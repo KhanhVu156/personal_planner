@@ -266,6 +266,7 @@ dialog::backdrop { background: rgba(23, 23, 33, 0.6); }
   .month-picker .button { padding: 0 12px; }
   .month-picker { flex-wrap: wrap; gap: 6px; }
   .dropdown-button { gap: 6px; padding: 0 12px; }
+  .unassigned .dropdown { flex-basis: 100%; }
 
   /* Mỗi dòng thành một thẻ: nội dung chính và số tiền ở dòng đầu, chi tiết ở dưới */
   .cards, .cards tbody { display: block; }
