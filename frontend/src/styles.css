@@ -179,10 +179,11 @@ th.num, td.num { text-align: right; }
 .tabs a { padding: 10px 16px; border-radius: 40px; color: var(--ink); font-size: 15px; line-height: 20px; text-decoration: none; }
 .tabs a[aria-current], .tabs a:hover { background: var(--tint); }
 
-.tag { flex: none; display: inline-block; padding: 4px 10px; border-radius: 40px; background: var(--tint); color: var(--ink); font-size: 13px; line-height: 16px; white-space: nowrap; }
+.tag { flex: none; display: inline-block; padding: 4px 10px; border-radius: 40px; background: var(--tint); color: var(--link); font-size: 13px; font-weight: 480; line-height: 16px; white-space: nowrap; }
 .tag-now { background: var(--primary); color: #fff; }
 .tag-overdue { background: color-mix(in srgb, var(--chart-over) 14%, transparent); color: var(--critical); }
-.tag-normal, .tag-done { background: none; padding-inline: 0; color: var(--ink-2); }
+.tag-quick { background: none; box-shadow: inset 0 0 0 1px currentColor; }
+.tag-normal, .tag-done { background: color-mix(in srgb, var(--ink-2) 12%, transparent); color: var(--ink-2); }
 
 /* Tổng quan */
 .summary { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }

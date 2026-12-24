@@ -27,8 +27,9 @@ def task_json(task):
 @bp.route('')
 @login_required
 def list_tasks():
-    """Việc quan trọng (milestone) lên trước, cùng nhóm thì hạn gần nhất lên trước."""
-    tasks = Task.query.filter_by(user_id=current_user.id).order_by(Task.milestone.desc(), Task.deadline, Task.id).all()
+    """Việc đã xong xuống cuối; còn lại thì việc quan trọng (milestone) lên trước, cùng nhóm thì hạn gần nhất lên trước."""
+    tasks = Task.query.filter_by(user_id=current_user.id).order_by(
+        Task.status == 'done', Task.milestone.desc(), Task.deadline, Task.id).all()
     return jsonify(items=[task_json(t) for t in tasks])
 
 

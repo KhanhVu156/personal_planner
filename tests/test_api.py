@@ -118,6 +118,13 @@ def test_budget_upsert(client):
     assert client.get('/api/budgets?year=2025').json['items'] == []
 
 
+def test_tasks_sorted_by_matrix_with_done_last(client):
+    for title, deadline, status, milestone in (('xong', '2026-12-01', 'done', 1), ('thường', '2026-12-02', 'pending', 0),
+                                               ('quan trọng sau', '2026-12-09', 'pending', 1), ('quan trọng trước', '2026-12-03', 'pending', 1)):
+        client.post('/api/tasks', json={'title': title, 'deadline': deadline, 'status': status, 'progress': 0, 'milestone': milestone})
+    assert [i['title'] for i in client.get('/api/tasks').json['items']] == ['quan trọng trước', 'quan trọng sau', 'thường', 'xong']
+
+
 def test_task_status_matches_progress(client):
     body = {'title': 'a', 'deadline': '2026-12-01', 'status': 'done', 'progress': 0, 'milestone': 1}
     assert client.post('/api/tasks', json=body).status_code == 200
